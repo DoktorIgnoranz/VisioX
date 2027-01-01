@@ -5,13 +5,11 @@ from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import date as _date, timedelta
 from pathlib import Path
-
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
-
 from . import detect
 from .auth import current_user, router as auth_router
 from .config import settings
@@ -24,8 +22,7 @@ from . import logbook
 from .users import router as users_router
 from . import extras
 from . import features
-
-
+VERSION = "5.0.0"
 @asynccontextmanager
 async def lifespan(_app):
     init_db()
@@ -33,9 +30,7 @@ async def lifespan(_app):
     threading.Thread(target=extras.scheduler_loop, args=(stop,), daemon=True, name="backup-scheduler").start()
     yield
     stop.set()
-
-
-app = FastAPI(title="VisioX API", version="4.0.0", docs_url="/api/docs",
+app = FastAPI(title="VisioX API", version=VERSION, docs_url="/api/docs",
               openapi_url="/api/openapi.json", redoc_url=None, lifespan=lifespan)
 app.middleware("http")(features.audit_mw)
 app.add_middleware(SessionMiddleware, secret_key=settings.SESSION_SECRET, session_cookie="vx_session",
@@ -46,11 +41,8 @@ app.include_router(inv_router)
 app.include_router(admin_router)
 app.include_router(extras.router)
 app.include_router(features.router)
-
 IMG_DIR = settings.DATA_DIR / "images"
 _detect_lock = threading.Semaphore(1)  # max. eine Bildanalyse gleichzeitig -> geringer RAM/CPU-Bedarf
-
-
 # ---------------------------------------------------------------- Modelle
 class TrainingIn(BaseModel):
     date: str = Field(default_factory=lambda: _date.today().isoformat(), pattern=r"^\d{4}-\d{2}-\d{2}$")
@@ -71,8 +63,6 @@ class TrainingIn(BaseModel):
     event_name: str | None = Field(None, max_length=200)
     location: str | None = Field(None, max_length=200)
     notes: str | None = Field(None, max_length=5000)
-
-
 class TrainingPatch(BaseModel):
     date: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     target_type: str | None = None
@@ -92,16 +82,15 @@ class TrainingPatch(BaseModel):
     event_name: str | None = Field(None, max_length=200)
     location: str | None = Field(None, max_length=200)
     notes: str | None = Field(None, max_length=5000)
-
-
 class Calib(BaseModel):
+    """Lage der virtuellen Scheibe im entzerrten Foto (Pixel). Ab 5.0 zusätzlich Verzerrung und Drehung."""
     cx: float
     cy: float
     ppmm: float = Field(gt=0)
     w: int
     h: int
-
-
+    aspect: float = Field(1.0, ge=0.3, le=3.0)      # Höhe/Breite-Verhältnis (schräg fotografierte Scheibe)
+    angle: float = Field(0.0, ge=-180, le=180)      # Drehung in Grad
 class SeriesPatch(BaseModel):
     manual_total: float | None = None
     manual_shots: int | None = Field(None, ge=0, le=1000)
@@ -109,17 +98,12 @@ class SeriesPatch(BaseModel):
     scoring: str | None = Field(None, pattern="^(ring|decimal)$")  # null = wie Training
     position: int | None = None
     calib: Calib | None = None
-
-
 class HitIn(BaseModel):
     x: float = Field(ge=-1000, le=1000)
     y: float = Field(ge=-1000, le=1000)
     source: str = "manual"
-
-
 class Filters:
     """Gemeinsame Filter für Ergebnisliste, Statistik und Dashboard."""
-
     def __init__(self, target_type: str | None = None, weapon_id: int | None = None, ammo_id: int | None = None,
                  category: str | None = Query(None, pattern="^(KW|LW)$"), distance: float | None = None,
                  date_from: str | None = None, date_to: str | None = None, days: int | None = Query(None, ge=1),
@@ -132,7 +116,6 @@ class Filters:
         self.date_from = date_from
         if days and not date_from:
             self.date_from = (_date.today() - timedelta(days=days - 1)).isoformat()
-
     def sql(self, user) -> tuple[str, list]:
         q, p = ["user_id=?"], [user["id"]]
         for col, val in (("target_type", self.target_type), ("weapon_id", self.weapon_id),
@@ -148,22 +131,16 @@ class Filters:
             q.append("date<=?")
             p.append(self.date_to)
         return " AND ".join(q), p
-
-
 # ---------------------------------------------------------------- Helfer
 def _target(key: str) -> dict:
     if key not in TARGETS:
         raise HTTPException(400, f"Unbekannter Scheibentyp: {key}")
     return TARGETS[key]
-
-
 def _get_training(db, user, tid) -> dict:
     row = db.execute("SELECT * FROM trainings WHERE id=? AND user_id=?", (tid, user["id"])).fetchone()
     if not row:
         raise HTTPException(404, "Training nicht gefunden")
     return dict(row)
-
-
 def _get_series(db, user, sid) -> tuple[dict, dict]:
     row = db.execute("SELECT s.* FROM series s JOIN trainings t ON t.id=s.training_id "
                      "WHERE s.id=? AND t.user_id=?", (sid, user["id"])).fetchone()
@@ -171,8 +148,6 @@ def _get_series(db, user, sid) -> tuple[dict, dict]:
         raise HTTPException(404, "Serie nicht gefunden")
     s = dict(row)
     return s, _get_training(db, user, s["training_id"])
-
-
 def _owned(db, user, table, oid):
     if oid is None:
         return None
@@ -180,8 +155,8 @@ def _owned(db, user, table, oid):
     if not r:
         raise HTTPException(400, ("Waffe" if table == "weapons" else "Munition") + " nicht gefunden")
     return dict(r)
-
-
+def _json(v):
+    return json.loads(v) if v else None
 def _series_out(db, s: dict, tr: dict) -> dict:
     t = TARGETS.get(tr["target_type"], TARGETS["lg10"])
     hits = [dict(h) for h in db.execute("SELECT id, x, y, source FROM hits WHERE series_id=? ORDER BY id", (s["id"],))]
@@ -200,29 +175,27 @@ def _series_out(db, s: dict, tr: dict) -> dict:
         "id": s["id"], "training_id": s["training_id"], "position": s["position"], "has_image": bool(s["has_image"]),
         "image_url": f"/api/series/{s['id']}/image" if s["has_image"] else None,
         "svg_url": f"/api/series/{s['id']}/target.svg",
-        "calib": json.loads(s["calib"]) if s["calib"] else None,
-        "detect_info": json.loads(s["detect_info"]) if s["detect_info"] else None,
+        "calib": _json(s["calib"]),
+        "auto_calib": _json(s.get("auto_calib")),  # 5.0: für „Automatische Erkennung wiederherstellen“
+        "detect_info": _json(s["detect_info"]),
         "hits": hits, "computed_total": computed, "manual_total": s["manual_total"], "manual_shots": s["manual_shots"],
         "total": total, "shots": shots, "inner_tens": inner, "overridden": s["manual_total"] is not None,
         "group": _group(hits, tr), "notes": s["notes"], "created_at": s["created_at"],
         "scoring": scoring, "scoring_override": s.get("scoring"),
     }
-
-
 def _group(hits, tr):
     g = group_stats([(h["x"], h["y"]) for h in hits])
     if g:
         g["spread_moa"] = moa(g["spread"], tr.get("distance"))
         g["mean_radius_moa"] = moa(g["mean_radius"], tr.get("distance"))
     return g
-
-
 def _training_out(db, tr: dict, with_series: bool = False) -> dict:
     series = [_series_out(db, dict(s), tr) for s in
               db.execute("SELECT * FROM series WHERE training_id=? ORDER BY position, id", (tr["id"],))]
     total = round(sum(s["total"] for s in series), 1)
     shots = sum(s["shots"] for s in series)
-    w = db.execute("SELECT name, caliber FROM weapons WHERE id=?", (tr["weapon_id"],)).fetchone() if tr["weapon_id"] else None
+    w = db.execute("SELECT name, caliber, loan, lender FROM weapons WHERE id=?", (tr["weapon_id"],)).fetchone() \
+        if tr["weapon_id"] else None
     a = db.execute("SELECT name, caliber, stock, min_stock, lot FROM ammo WHERE id=?", (tr["ammo_id"],)).fetchone() \
         if tr["ammo_id"] else None
     out = {**{k: tr[k] for k in ("id", "date", "target_type", "scoring", "caliber", "distance", "category",
@@ -237,6 +210,8 @@ def _training_out(db, tr: dict, with_series: bool = False) -> dict:
            "target_name": TARGETS.get(tr["target_type"], {}).get("name", tr["target_type"]),
            "weapon_name": w["name"] if w else tr["weapon"],
            "weapon_caliber": w["caliber"] if w else None,
+           "weapon_loan": bool(w["loan"]) if w else False,
+           "weapon_lender": w["lender"] if w else None,
            "ammo_name": f"{a['name']}" + (f" ({a['caliber']})" if a["caliber"] else "") if a else None,
            "ammo_stock": a["stock"] if a else None,
            "series_count": len(series), "total": total, "shots": shots,
@@ -248,16 +223,10 @@ def _training_out(db, tr: dict, with_series: bool = False) -> dict:
     else:
         out["_series"] = series  # intern für Statistiken
     return out
-
-
 def _public(t: dict) -> dict:
     return {k: v for k, v in t.items() if not k.startswith("_")}
-
-
 def _img_path(sid: int, kind: str) -> Path:
     return IMG_DIR / f"{sid}_{kind}.jpg"
-
-
 def _run_detection(db, sid: int, data: bytes, tr: dict):
     with _detect_lock:
         res = detect.analyze(data, _target(tr["target_type"]), tr["caliber"])
@@ -268,20 +237,14 @@ def _run_detection(db, sid: int, data: bytes, tr: dict):
     db.execute("DELETE FROM hits WHERE series_id=?", (sid,))
     db.executemany("INSERT INTO hits(series_id, x, y, source) VALUES(?,?,?, 'auto')",
                    [(sid, x, y) for x, y in res["hits"]])
-
-
 def _query_trainings(db, user, f: Filters, limit: int = 1000) -> list[dict]:
     where, p = f.sql(user)
     rows = db.execute(f"SELECT * FROM trainings WHERE {where} ORDER BY date DESC, id DESC LIMIT ?",
                       (*p, max(1, min(limit, 5000)))).fetchall()
     return [_training_out(db, dict(r)) for r in rows]
-
-
 def training_shots(db, tid: int) -> int:
     return int(db.execute("SELECT COALESCE(SUM(COALESCE(s.manual_shots, (SELECT COUNT(*) FROM hits h "
                           "WHERE h.series_id=s.id))),0) FROM series s WHERE s.training_id=?", (tid,)).fetchone()[0])
-
-
 def sync_ammo(db, tid: int, reason: str | None = None):
     """Automatischer Munitionsabzug: abgebuchte Menge immer an die Schusszahl angleichen."""
     tr = db.execute("SELECT * FROM trainings WHERE id=?", (tid,)).fetchone()
@@ -295,29 +258,21 @@ def sync_ammo(db, tid: int, reason: str | None = None):
     db.execute("INSERT INTO ammo_moves(ammo_id, delta, reason, training_id) VALUES(?,?,?,?)",
                (tr["ammo_id"], -delta, reason or (f"Training {tr['date']}" if delta > 0 else f"Korrektur Training {tr['date']}"), tid))
     db.execute("UPDATE trainings SET ammo_booked=? WHERE id=?", (target, tid))
-
-
 def _refund(db, tr: dict, reason: str):
     if tr["ammo_id"] and tr["ammo_booked"]:
         db.execute("UPDATE ammo SET stock=stock+? WHERE id=?", (tr["ammo_booked"], tr["ammo_id"]))
         db.execute("INSERT INTO ammo_moves(ammo_id, delta, reason, training_id) VALUES(?,?,?,?)",
                    (tr["ammo_id"], tr["ammo_booked"], reason, tr["id"]))
         db.execute("UPDATE trainings SET ammo_booked=0 WHERE id=?", (tr["id"],))
-
-
 # ---------------------------------------------------------------- Allgemein
 @app.get("/api/targets")
 def targets():
     return [target_public(k) for k in TARGETS]
-
-
 # ---------------------------------------------------------------- Trainings / Ergebnisse
 @app.get("/api/trainings")
 def list_trainings(f: Filters = Depends(), limit: int = 500, db=Depends(get_db), user=Depends(current_user)):
     """Ergebnisse, filterbar nach Scheibe, Waffe, Munition, KW/LW, Distanz und Zeitraum."""
     return [_public(t) for t in _query_trainings(db, user, f, limit)]
-
-
 @app.get("/api/trainings/filters")
 def filter_options(db=Depends(get_db), user=Depends(current_user)):
     """Verfügbare Filterwerte (nur Werte, die in eigenen Ergebnissen vorkommen)."""
@@ -326,12 +281,11 @@ def filter_options(db=Depends(get_db), user=Depends(current_user)):
         "distances": [r[0] for r in db.execute("SELECT DISTINCT distance FROM trainings WHERE user_id=? AND distance "
                                                "IS NOT NULL ORDER BY distance", (uid,))],
         "target_types": [r[0] for r in db.execute("SELECT DISTINCT target_type FROM trainings WHERE user_id=?", (uid,))],
-        "weapons": [dict(r) for r in db.execute("SELECT id, name FROM weapons WHERE user_id=? ORDER BY name", (uid,))],
+        "weapons": [{**dict(r), "loan": bool(r["loan"])} for r in
+                    db.execute("SELECT id, name, loan FROM weapons WHERE user_id=? ORDER BY loan, name", (uid,))],
         "event_types": EVENT_TYPES,
         "ammo": [dict(r) for r in db.execute("SELECT id, name, caliber FROM ammo WHERE user_id=? ORDER BY name", (uid,))],
     }
-
-
 def _apply_weapon_defaults(db, user, data: dict):
     w = _owned(db, user, "weapons", data.get("weapon_id"))
     if w:
@@ -348,8 +302,6 @@ def _apply_weapon_defaults(db, user, data: dict):
     data["target_type"] = t
     data["distance"] = data.get("distance") or TARGETS[t]["distance"]
     data["category"] = data.get("category") or TARGETS[t]["category"]
-
-
 @app.post("/api/trainings", status_code=201)
 def create_training(body: TrainingIn, db=Depends(get_db), user=Depends(current_user)):
     """Neues Training. Mit `weapon_id` werden Kategorie, Kaliber, Scheibe und Distanz aus der Waffe übernommen,
@@ -363,13 +315,9 @@ def create_training(body: TrainingIn, db=Depends(get_db), user=Depends(current_u
                      (user["id"], *d.values())).lastrowid
     features.schedule_weather(tid)
     return _training_out(db, _get_training(db, user, tid), True)
-
-
 @app.get("/api/trainings/{tid}")
 def get_training(tid: int, db=Depends(get_db), user=Depends(current_user)):
     return _training_out(db, _get_training(db, user, tid), True)
-
-
 @app.patch("/api/trainings/{tid}")
 def patch_training(tid: int, body: TrainingPatch, db=Depends(get_db), user=Depends(current_user)):
     tr = _get_training(db, user, tid)
@@ -393,8 +341,6 @@ def patch_training(tid: int, body: TrainingPatch, db=Depends(get_db), user=Depen
     if {"outdoor", "range_id", "date"} & set(data):
         features.schedule_weather(tid)
     return _training_out(db, _get_training(db, user, tid), True)
-
-
 @app.post("/api/trainings/{tid}/book-ammo")
 def book_ammo(tid: int, db=Depends(get_db), user=Depends(current_user)):
     """Aktiviert den automatischen Abzug für dieses Training und gleicht den Bestand sofort ab."""
@@ -404,8 +350,6 @@ def book_ammo(tid: int, db=Depends(get_db), user=Depends(current_user)):
     db.execute("UPDATE trainings SET ammo_auto=1 WHERE id=?", (tid,))
     sync_ammo(db, tid)
     return _training_out(db, _get_training(db, user, tid), True)
-
-
 @app.delete("/api/trainings/{tid}", status_code=204)
 def delete_training(tid: int, refund: bool = True, db=Depends(get_db), user=Depends(current_user)):
     """refund=true bucht automatisch abgezogene Munition zurück (z. B. bei Fehleingabe)."""
@@ -417,8 +361,6 @@ def delete_training(tid: int, refund: bool = True, db=Depends(get_db), user=Depe
             _img_path(sid, kind).unlink(missing_ok=True)
     db.execute("DELETE FROM trainings WHERE id=?", (tid,))
     return Response(status_code=204)
-
-
 # ---------------------------------------------------------------- Serien
 @app.post("/api/trainings/{tid}/series", status_code=201)
 def create_series(tid: int, image: UploadFile | None = File(None), manual_total: float | None = Form(None),
@@ -445,16 +387,12 @@ def create_series(tid: int, image: UploadFile | None = File(None), manual_total:
     sync_ammo(db, tid)
     s, _ = _get_series(db, user, sid)
     return _series_out(db, s, tr)
-
-
 @app.get("/api/series/{sid}")
 def get_series(sid: int, db=Depends(get_db), user=Depends(current_user)):
     s, tr = _get_series(db, user, sid)
     out = _series_out(db, s, tr)
     out["training"] = _public(_training_out(db, tr))
     return out
-
-
 @app.patch("/api/series/{sid}")
 def patch_series(sid: int, body: SeriesPatch, db=Depends(get_db), user=Depends(current_user)):
     """manual_total / manual_shots = null setzt die Handkorrektur zurück."""
@@ -469,8 +407,6 @@ def patch_series(sid: int, body: SeriesPatch, db=Depends(get_db), user=Depends(c
     s, tr = _get_series(db, user, sid)
     sync_ammo(db, tr["id"])
     return _series_out(db, s, tr)
-
-
 @app.put("/api/series/{sid}/hits")
 def put_hits(sid: int, hits: list[HitIn], db=Depends(get_db), user=Depends(current_user)):
     """Ersetzt alle Treffer. Koordinaten in mm relativ zur Scheibenmitte (x rechts, y unten)."""
@@ -482,8 +418,6 @@ def put_hits(sid: int, hits: list[HitIn], db=Depends(get_db), user=Depends(curre
                    [(sid, h.x, h.y, h.source if h.source in ("auto", "manual") else "manual") for h in hits])
     sync_ammo(db, tr["id"])
     return _series_out(db, s, tr)
-
-
 @app.post("/api/series/{sid}/redetect")
 def redetect(sid: int, db=Depends(get_db), user=Depends(current_user)):
     s, tr = _get_series(db, user, sid)
@@ -494,8 +428,6 @@ def redetect(sid: int, db=Depends(get_db), user=Depends(current_user)):
     s, tr = _get_series(db, user, sid)
     sync_ammo(db, tr["id"])
     return _series_out(db, s, tr)
-
-
 @app.delete("/api/series/{sid}", status_code=204)
 def delete_series(sid: int, db=Depends(get_db), user=Depends(current_user)):
     _, tr = _get_series(db, user, sid)
@@ -504,8 +436,6 @@ def delete_series(sid: int, db=Depends(get_db), user=Depends(current_user)):
     db.execute("DELETE FROM series WHERE id=?", (sid,))
     sync_ammo(db, tr["id"])
     return Response(status_code=204)
-
-
 @app.get("/api/series/{sid}/image")
 def series_image(sid: int, original: bool = False, db=Depends(get_db), user=Depends(current_user)):
     _get_series(db, user, sid)
@@ -513,8 +443,6 @@ def series_image(sid: int, original: bool = False, db=Depends(get_db), user=Depe
     if not p.exists():
         raise HTTPException(404, "Kein Bild")
     return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
-
-
 @app.get("/api/series/{sid}/target.svg")
 def series_svg(sid: int, size: int = 600, db=Depends(get_db), user=Depends(current_user)):
     s, tr = _get_series(db, user, sid)
@@ -522,20 +450,14 @@ def series_svg(sid: int, size: int = 600, db=Depends(get_db), user=Depends(curre
     svg = target_svg(_target(tr["target_type"]), hits, tr["caliber"], f"Serie {s['position']} – {tr['date']}",
                      max(100, min(size, 4000)))
     return Response(svg, media_type="image/svg+xml")
-
-
 # ---------------------------------------------------------------- Statistik / Dashboard
 def _avg(total, shots):
     return round(total / shots, 2) if shots else None
-
-
 @app.get("/api/stats")
 def stats(f: Filters = Depends(), db=Depends(get_db), user=Depends(current_user)):
     trs = list(reversed(_query_trainings(db, user, f)))
     return {"points": [{"id": t["id"], "date": t["date"], "avg_per_shot": t["avg_per_shot"], "total": t["total"],
                         "shots": t["shots"]} for t in trs if t["shots"]]}
-
-
 @app.get("/api/dashboard")
 def dashboard(f: Filters = Depends(), db=Depends(get_db), user=Depends(current_user)):
     """Alle Kennzahlen für das Dashboard in einem Aufruf (gefiltert wie die Ergebnisliste)."""
@@ -551,7 +473,6 @@ def dashboard(f: Filters = Depends(), db=Depends(get_db), user=Depends(current_u
                         "training_id": t["id"], "series_id": s["id"], "date": t["date"]}
             for h in s["hits"]:
                 rings[h["ring"]] += 1
-
     def group(keyfn, namefn):
         g = defaultdict(lambda: {"trainings": 0, "shots": 0, "total": 0.0})
         for t in trs:
@@ -561,7 +482,6 @@ def dashboard(f: Filters = Depends(), db=Depends(get_db), user=Depends(current_u
             g[k]["total"] += t["total"]
         return [{"key": k, "name": namefn(k), "trainings": v["trainings"], "shots": v["shots"],
                  "avg": _avg(v["total"], v["shots"])} for k, v in g.items()]
-
     wnames = {t["weapon_id"]: t["weapon_name"] for t in trs}
     by_weapon = sorted(group(lambda t: t["weapon_id"], lambda k: wnames.get(k) or "ohne Waffe"),
                        key=lambda x: -x["trainings"])
@@ -572,10 +492,11 @@ def dashboard(f: Filters = Depends(), db=Depends(get_db), user=Depends(current_u
     by_event = group(lambda t: t["event_type"] or "training", lambda k: EVENT_TYPES.get(k, k))
     from .inventory import care_status
     maintenance = []
-    for w in db.execute("SELECT * FROM weapons WHERE user_id=? AND active=1 ORDER BY name", (user["id"],)):
+    # Leihwaffen werden vom Verleiher gepflegt -> nicht in der Wartungsübersicht
+    for w in db.execute("SELECT * FROM weapons WHERE user_id=? AND active=1 AND COALESCE(loan,0)=0 ORDER BY name",
+                        (user["id"],)):
         cs = care_status(db, dict(w))
         maintenance.append({"id": w["id"], "name": w["name"], **cs})
-
     # Monate (lückenlos) für Häufigkeit
     months = []
     if trs:
@@ -599,7 +520,6 @@ def dashboard(f: Filters = Depends(), db=Depends(get_db), user=Depends(current_u
         except ValueError:
             pass
     monthly = [{**v, "avg": _avg(v["total"], v["shots"]), "total": round(v["total"], 1)} for v in mstat.values()]
-
     ammo = [dict(a) | {"low": a["min_stock"] is not None and a["stock"] <= a["min_stock"]}
             for a in db.execute("SELECT id, name, caliber, stock, min_stock FROM ammo WHERE user_id=? ORDER BY name",
                                 (user["id"],))]
@@ -619,8 +539,6 @@ def dashboard(f: Filters = Depends(), db=Depends(get_db), user=Depends(current_u
         **extras.dashboard_extras(db, user),
         **features.dashboard_more(db, user),
     }
-
-
 @app.get("/api/analysis")
 def analysis(f: Filters = Depends(), db=Depends(get_db), user=Depends(current_user)):
     """Alle Treffer (mm) der gefilterten Trainings einer Scheibenart – für Ghost-Target/Heatmap."""
@@ -647,15 +565,11 @@ def analysis(f: Filters = Depends(), db=Depends(get_db), user=Depends(current_us
     return {"target_type": f.target_type, "trainings": len(trs), "hits": hits, "group": g,
             "mean_radius_moa": moa(g["mean_radius"], dist) if g else None, "distance": dist,
             "per_training": per_training}
-
-
 @app.get("/api/export/logbook.csv")
 def export_csv(f: Filters = Depends(), db=Depends(get_db), user=Depends(current_user)):
     rows = logbook.rows(_query_trainings(db, user, f, 5000))
     return Response(logbook.to_csv(rows), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="schiessbuch-{_date.today()}.csv"'})
-
-
 @app.get("/api/export/logbook.pdf")
 def export_pdf(f: Filters = Depends(), signature: str = Query("footer", pattern="^(none|footer|row)$"),
                title: str | None = Query(None, max_length=120), db=Depends(get_db), user=Depends(current_user)):
@@ -664,11 +578,7 @@ def export_pdf(f: Filters = Depends(), signature: str = Query("footer", pattern=
     pdf = logbook.to_pdf(rows, user, f.date_from, f.date_to, signature, title)
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="schiessbuch-{_date.today()}.pdf"'})
-
-
 @app.exception_handler(sqlite3.Error)
 def _sqlerr(_, exc):
     return JSONResponse({"detail": "Datenbankfehler"}, status_code=500)
-
-
 app.mount("/", StaticFiles(directory=Path(__file__).parent.parent / "static", html=True), name="static")

@@ -1,9 +1,7 @@
 import sqlite3
 from .config import settings
-
 DB_PATH = settings.DATA_DIR / "visiox.db"
 _LEGACY = settings.DATA_DIR / "schiesstracker.db"
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, subject TEXT UNIQUE NOT NULL, email TEXT, name TEXT,
@@ -44,7 +42,6 @@ CREATE TABLE IF NOT EXISTS ammo_moves(
   id INTEGER PRIMARY KEY, ammo_id INTEGER NOT NULL REFERENCES ammo(id) ON DELETE CASCADE,
   delta INTEGER NOT NULL, reason TEXT, training_id INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 """
-
 SCHEMA += """
 CREATE TABLE IF NOT EXISTS ranges(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -54,7 +51,6 @@ CREATE TABLE IF NOT EXISTS weapon_docs(
   id INTEGER PRIMARY KEY, weapon_id INTEGER NOT NULL REFERENCES weapons(id) ON DELETE CASCADE,
   name TEXT NOT NULL, mime TEXT, size INTEGER, kind TEXT DEFAULT 'other', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 """
-
 SCHEMA += """
 CREATE TABLE IF NOT EXISTS disciplines(
   id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL,
@@ -91,7 +87,6 @@ CREATE TABLE IF NOT EXISTS notif_sent(
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, key TEXT NOT NULL,
   sent_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, key));
 """
-
 # Spalten, die in späteren Versionen dazugekommen sind (automatische Migration bestehender Datenbanken)
 MIGRATIONS = {
     "users": {
@@ -111,13 +106,13 @@ MIGRATIONS = {
     "series": {"scoring": "TEXT", "auto_calib": "TEXT"},
     "ranges": {"lat": "REAL", "lon": "REAL"},
     "weapons": {"purchase_date": "TEXT", "optics": "TEXT", "accessories": "TEXT",
-                "initial_shots": "INTEGER NOT NULL DEFAULT 0", "clean_interval": "INTEGER"},
+                "initial_shots": "INTEGER NOT NULL DEFAULT 0", "clean_interval": "INTEGER",
+                "loan": "INTEGER NOT NULL DEFAULT 0", "lender": "TEXT"},  # 5.0: Leihwaffen
     "ammo": {"lot": "TEXT", "price_per_round": "REAL", "reload": "INTEGER NOT NULL DEFAULT 0", "powder": "TEXT",
              "charge": "TEXT", "primer": "TEXT", "oal": "TEXT", "case_info": "TEXT"},
     "ammo_moves": {"cost": "REAL"},
     "api_tokens": {"expires_at": "TEXT"},
 }
-
 INDEXES = """
 CREATE UNIQUE INDEX IF NOT EXISTS ux_users_username ON users(username COLLATE NOCASE) WHERE username IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ix_trainings_user ON trainings(user_id, date);
@@ -134,16 +129,12 @@ CREATE INDEX IF NOT EXISTS ix_audit_ts ON audit_log(ts);
 CREATE INDEX IF NOT EXISTS ix_goals_user ON goals(user_id);
 CREATE INDEX IF NOT EXISTS ix_weapon_docs ON weapon_docs(weapon_id);
 """
-
-
 def connect() -> sqlite3.Connection:
     # Autocommit: jede Änderung ist sofort gespeichert, bevor die Antwort beim Client ankommt
     con = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=15, isolation_level=None)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     return con
-
-
 def init_db():
     if not DB_PATH.exists() and _LEGACY.exists():
         _LEGACY.rename(DB_PATH)  # Datenbank der Vorversion übernehmen
@@ -161,8 +152,6 @@ def init_db():
     con.executescript(INDEXES)
     con.commit()
     con.close()
-
-
 def get_db():
     con = connect()
     try:
