@@ -6,18 +6,19 @@ Eigene Scheiben können einfach ergänzt werden:
   black_d  = Durchmesser schwarzer Spiegel
   caliber  = Standard-Kaliber in mm (kann pro Training überschrieben werden)
   inner_r  = Innenzehner: Lochrand (Mitte - Kaliber/2) <= inner_r
+  distance = übliche Distanz in m (Vorschlag beim Anlegen)
 """
 import math
 
 TARGETS = {
     "lg10": {"name": "Luftgewehr 10 m", "ring1_d": 45.5, "step_d": 5.0, "black_d": 30.5,
-             "caliber": 4.5, "inner_r": -0.25, "numbers": range(1, 9)},
+             "caliber": 4.5, "inner_r": -0.25, "numbers": range(1, 9), "distance": 10, "category": "LW"},
     "lp10": {"name": "Luftpistole 10 m", "ring1_d": 155.5, "step_d": 16.0, "black_d": 59.5,
-             "caliber": 4.5, "inner_r": 2.5, "numbers": range(1, 10)},
+             "caliber": 4.5, "inner_r": 2.5, "numbers": range(1, 10), "distance": 10, "category": "KW"},
     "kk50": {"name": "KK-Gewehr 50 m", "ring1_d": 154.4, "step_d": 16.0, "black_d": 112.4,
-             "caliber": 5.6, "inner_r": 2.5, "numbers": range(1, 10)},
+             "caliber": 5.6, "inner_r": 2.5, "numbers": range(1, 10), "distance": 50, "category": "LW"},
     "p25":  {"name": "Pistole 25 m Präzision / 50 m", "ring1_d": 500.0, "step_d": 50.0, "black_d": 200.0,
-             "caliber": 5.6, "inner_r": 12.5, "numbers": range(1, 10)},
+             "caliber": 5.6, "inner_r": 12.5, "numbers": range(1, 10), "distance": 25, "category": "KW"},
 }
 
 
@@ -25,7 +26,7 @@ def target_public(key: str) -> dict:
     t = TARGETS[key]
     return {"key": key, "name": t["name"], "ring1_d": t["ring1_d"], "step_d": t["step_d"],
             "black_d": t["black_d"], "caliber": t["caliber"], "inner_r": t["inner_r"],
-            "numbers": list(t["numbers"])}
+            "numbers": list(t["numbers"]), "distance": t["distance"], "category": t["category"]}
 
 
 def ring_radius(t: dict, n: int) -> float:

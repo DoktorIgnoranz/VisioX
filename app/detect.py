@@ -25,7 +25,7 @@ MAX_SIDE = 1600
 
 def load_image(data: bytes, max_side: int = 2400) -> np.ndarray:
     im = Image.open(io.BytesIO(data))
-    im.draft("RGB", (max_side, max_side))  # JPEG direkt verkleinert dekodieren -> spart viel RAM
+    im.draft("RGB", (max_side, max_side))  # JPEG direkt verkleinert dekodieren -> spart RAM
     im = ImageOps.exif_transpose(im).convert("RGB")
     im.thumbnail((max_side, max_side))
     return cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
@@ -47,7 +47,7 @@ def _find_black_disc(gray: np.ndarray, sat: np.ndarray):
     k2 = max(5, int(min(h, w) * 0.015)) | 1
     th = cv2.morphologyEx(th, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k2, k2)))
     contours, _ = cv2.findContours(th, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
-    best, best_score, best_contour = None, 0.0, None
+    best_contour, best_score = None, 0.0
     min_area = h * w * 0.002
     for c in contours:
         x, y, cw, ch = cv2.boundingRect(c)
@@ -69,8 +69,8 @@ def _find_black_disc(gray: np.ndarray, sat: np.ndarray):
             continue
         score = area * circ * fill
         if score > best_score:
-            best, best_score, best_contour = hull, score, c
-    if best is None:
+            best_contour, best_score = c, score
+    if best_contour is None:
         return None
     return _robust_ellipse(best_contour)
 
@@ -158,7 +158,6 @@ def analyze(data: bytes, target: dict, caliber: float | None = None) -> dict:
     area_mask = dist <= r1 + cal_px
     inside = dist <= R
 
-    # Helligkeiten normalisieren
     white_zone = (dist > R * 1.08) & (dist < max(R * 1.12, r1 * 0.98))
     black_zone = dist < R * 0.9
     white = float(np.median(g[white_zone])) if white_zone.sum() > 50 else 230.0
@@ -171,7 +170,6 @@ def analyze(data: bytes, target: dict, caliber: float | None = None) -> dict:
     diff = np.abs(norm - expected)
     mask_diff = (diff > 0.45) & area_mask
 
-    # Farbmodus (farbiges Papier hinter der Scheibe)
     hsv = cv2.cvtColor(rect, cv2.COLOR_BGR2HSV)
     sat_base = float(np.median(hsv[..., 1][area_mask]))
     mask_col = (hsv[..., 1] > max(70, sat_base + 50)) & (hsv[..., 2] > 50) & area_mask
@@ -186,17 +184,16 @@ def analyze(data: bytes, target: dict, caliber: float | None = None) -> dict:
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kern)
 
     hole_area = math.pi * (cal_px / 2) ** 2
-    n, labels, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
     hits = []
     for i in range(1, n):
         a = stats[i, cv2.CC_STAT_AREA]
         if a < hole_area * 0.35:
             continue
-        cnt = int(round(a / (hole_area * 1.0)))
-        cnt = max(1, min(cnt, 10))
         if a > hole_area * 12:
             warnings.append("Große zusammenhängende Fläche gefunden – bitte Treffer prüfen.")
             continue
+        cnt = max(1, min(int(round(a / hole_area)), 10))
         for px, py in _split_blob(labels == i, cnt):
             hits.append(((px - cx) / ppmm, (py - cy) / ppmm))
     if len(hits) > 60:

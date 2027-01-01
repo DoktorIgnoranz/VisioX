@@ -1,4 +1,4 @@
-const CACHE = "visiox-shell-v1";
+const CACHE = "visiox-shell-v2";
 const SHELL = ["/", "/index.html", "/app.js", "/style.css", "/icon.svg", "/manifest.webmanifest"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => {

@@ -1,58 +1,65 @@
 # VisioX
 
-Schlanke, selbst gehostete Web-App zum Erfassen und Auswerten von Schießtrainings –
-als einzelner Docker-Container mit SQLite, ohne externe Datenbank.
+Selbst gehostete Web-App zum Erfassen und Auswerten von Schießtrainings – ein einzelner
+Docker-Container mit SQLite, ohne externe Datenbank.
 
 ## Funktionen
 
-- **Trainings & Serien**: Datum, Disziplin, Ort, Waffe, Notizen; beliebig viele Serien (Durchgänge) pro Training
-- **Foto-Upload pro Serie** (Handy-Kamera oder Galerie, auch mehrere Bilder auf einmal)
-- **Automatische Trefferkennung und Ringwertung** (ganze Ringe oder Zehntelwertung, Innenzehner)
-- **Manuelle Korrektur**: Treffer setzen, verschieben, löschen; Scheibenmitte und Maßstab nachjustieren;
-  zusätzlich Handkorrektur der Summe und der Schusszahl
-- **Digitalisierte Scheibe** nur mit Treffern, Trefferlage (MPI) und Streukreis, Download als SVG
-- **Verlauf**: Diagramm Ringe pro Schuss je Disziplin
-- **Mobil nutzbar** (responsive, als PWA auf dem Homescreen installierbar)
-- **SSO per OpenID Connect** (Entra ID, Authentik, Keycloak, Authelia, Zitadel …) oder Forward-Auth-Header
-- **REST-API mit API-Tokens** für eine spätere eigene App, OpenAPI-Doku unter `/api/docs`
-
-Unterstützte Scheiben: Luftgewehr 10 m, Luftpistole 10 m, KK-Gewehr 50 m, Pistole 25 m/50 m.
-Weitere lassen sich in `app/targets.py` ergänzen (Ring-1-Durchmesser, Ringabstand, Spiegel, Kaliber).
+- **Benutzerverwaltung**: lokale Konten mit Passwort, Rollen (Admin/Benutzer), Aktivieren/Deaktivieren,
+  Passwort-Reset mit Wechselpflicht, MFA-Reset, Löschen
+- **MFA**: TOTP per Authenticator-App (QR-Code) inkl. 10 Wiederherstellungscodes; optional für alle Pflicht
+- **SSO** per OpenID Connect (Entra ID, Authentik, Keycloak …) – zusätzlich oder statt lokaler Anmeldung
+- **Dashboard, frei anpassbar**: Widgets hinzufügen/entfernen, sortieren, Breite ändern – wird pro Benutzer gespeichert
+  (Kennzahlen, Leistungsverlauf mit gleitendem Durchschnitt, Trainings/Schuss pro Monat, Wochentage,
+  Ringverteilung, Leistung nach Waffe/Distanz/KW-LW/Scheibe, Munitionsbestand, letzte Trainings)
+- **Ergebnisse** mit Distanz, Munition, Kurz-/Langwaffe (KW/LW) und Waffe – filterbar nach all diesen Kriterien
+- **Waffen** als Vorlagen (Art, Kaliber, Standard-Scheibe, -Distanz …) – auf der Waffenseite wird nur die
+  passende Munition mit Lagerbestand angezeigt
+- **Munitionslager** mit Bestand, Warnschwelle, Zu-/Abgängen, Buchungshistorie und Abbuchung des Verbrauchs aus Trainings
+- **Foto-Upload pro Serie** mit automatischer Trefferkennung, Ringwertung (ganz/Zehntel), manueller Korrektur
+  und digitalisierter Scheibe (SVG)
+- **Dark Mode** (automatisch oder manuell), mobil nutzbar (PWA), REST-API mit API-Tokens (`/api/docs`)
 
 ## Schnellstart
 
 ```bash
-cp .env.example .env        # Werte anpassen
+cp .env.example .env        # BASE_URL anpassen, ggf. SSO eintragen
 docker compose up -d --build
 ```
 
-Danach erreichbar unter `http://<host>:8080`. Zum reinen Ausprobieren ohne SSO: `AUTH_MODE=none`
-(dann aber **nicht** ins Internet stellen).
+Beim ersten Aufruf erscheint die **Ersteinrichtung** für das Administrator-Konto.
+Bitte diese direkt nach dem Start durchführen, bevor die App öffentlich erreichbar ist.
 
-Daten (SQLite-DB und Bilder) liegen im Volume `./data` → für ein Backup einfach diesen Ordner sichern.
+Daten (Datenbank `visiox.db` und Bilder) liegen in `./data` → für ein Backup diesen Ordner sichern.
 
-## SSO einrichten (OIDC)
+### Update von der Vorversion
 
-Redirect-URI beim Identity Provider: **`<BASE_URL>/auth/callback`**
-(optional Post-Logout-Redirect: `<BASE_URL>/`)
+`./data` weiterverwenden – eine vorhandene `schiesstracker.db` wird automatisch übernommen und
+um die neuen Felder erweitert. Bestehende Ergebnisse bleiben erhalten.
 
-| Provider | `OIDC_DISCOVERY_URL` |
+## Anmeldung
+
+| Variable | Bedeutung |
 |---|---|
-| Microsoft Entra ID | `https://login.microsoftonline.com/<TENANT-ID>/v2.0/.well-known/openid-configuration` |
-| Authentik | `https://auth.example.de/application/o/<slug>/.well-known/openid-configuration` |
-| Keycloak | `https://sso.example.de/realms/<realm>/.well-known/openid-configuration` |
+| `AUTH_MODE=app` | integrierte Benutzerverwaltung (Standard), SSO optional zusätzlich |
+| `LOCAL_LOGIN=false` | nur SSO erlauben |
+| `REQUIRE_MFA=true` | alle lokalen Konten müssen MFA einrichten |
+| `AUTH_MODE=header` | Benutzer kommt per Header vom Reverse-Proxy (Forward-Auth) |
 
-Entra ID: App-Registrierung → Plattform „Web“ → Redirect-URI eintragen → Client-Secret erstellen.
-Mit `OIDC_ALLOWED_EMAILS` bzw. `OIDC_ALLOWED_GROUPS` lässt sich der Zugriff einschränken.
-Es wird Authorization Code Flow mit PKCE, State und Nonce verwendet.
+Passwörter werden mit scrypt gehasht. Nach 5 Fehlversuchen wird der Login für 10 Minuten gesperrt.
+Passwortänderung, Deaktivierung und MFA-Reset melden alle anderen Sitzungen des Benutzers ab.
 
-**Header-Modus** (`AUTH_MODE=header`): Für Forward-Auth (z. B. Authentik-Outpost, Authelia, oauth2-proxy).
-Der Proxy muss den Header `HEADER_USER` setzen **und** von Clients mitgesendete Header entfernen.
-Den Container dann nicht direkt, sondern nur über den Proxy erreichbar machen.
+### SSO (OIDC)
+
+Redirect-URI beim Identity Provider: **`<BASE_URL>/auth/callback`**.
+SSO ist aktiv, sobald `OIDC_DISCOVERY_URL` und `OIDC_CLIENT_ID` gesetzt sind.
+Mit `OIDC_ALLOWED_GROUPS` / `OIDC_ALLOWED_EMAILS` lässt sich der Zugang einschränken,
+mit `OIDC_ADMIN_GROUPS` werden Admin-Rechte über Gruppen vergeben.
+MFA für SSO-Konten wird beim Identity Provider verwaltet.
 
 ## Reverse Proxy / HTTPS
 
-Für SSO und die PWA-Installation wird HTTPS benötigt. Beispiel Caddy:
+Für sichere Cookies, SSO und die Installation als App wird HTTPS benötigt. Beispiel Caddy:
 
 ```
 visiox.example.de {
@@ -62,56 +69,46 @@ visiox.example.de {
 
 Bei nginx `client_max_body_size 20m;` setzen.
 
+## Waffen & Munition
+
+- Das **Kaliber** (Textfeld, z. B. `4,5 mm`, `.22 lr`) verbindet Waffe und Munition. Schreibweisen wie
+  `4,5 mm`/`4.5mm` oder `.22 lr`/`.22 L.R.` werden als gleich erkannt; Vorschläge erscheinen beim Tippen.
+- Der **Geschossdurchmesser in mm** der Waffe wird für die Ringwertung genutzt.
+- Im Training wird der Verbrauch über „Schuss abbuchen“ vom Lager gebucht. Wird später eine Serie ergänzt,
+  bucht der Button nur die Differenz. Wechselt man die Munition im Training, wird die alte Buchung zurückgebucht.
+
 ## Tipps für gute Trefferkennung
 
 1. Eine Scheibe pro Foto, formatfüllend und möglichst senkrecht von vorne.
-2. **Farbiges Papier (z. B. grün oder rot) hinter die Scheibe legen.** Die Farbe scheint durch die Löcher –
-   so werden Treffer im weißen *und* im schwarzen Bereich zuverlässig gefunden.
-   Ohne farbigen Hintergrund sind Treffer im schwarzen Spiegel oft nicht erkennbar.
-3. Gleichmäßiges Licht, keine harten Schatten.
-4. Passen die eingeblendeten Ringe nicht exakt: Modus „Mitte“ und −/+ nutzen.
-   Überlappende Löcher („Loch-in-Loch“) werden nur anhand der Fläche geschätzt – bitte immer kurz kontrollieren.
+2. **Farbiges Papier (z. B. grün oder rot) hinter die Scheibe legen** – dann werden Treffer im weißen
+   *und* im schwarzen Bereich zuverlässig gefunden.
+3. Passen die Ringe nicht exakt: im Editor „Mitte“ und −/+ nutzen. Loch-in-Loch-Treffer kurz prüfen.
 
-Die Erkennung ist ein bewusst einfaches, ressourcenschonendes Bildverarbeitungsverfahren (OpenCV) und
-ersetzt keine amtliche Auswertung. Die Wertung folgt dem Messzylinder-Prinzip (Lochrand berührt Ringlinie).
+## API
 
-## API für eine eigene App
+Token unter **Konto → API-Tokens** erstellen und als `Authorization: Bearer <token>` senden.
+Interaktive Doku: `<BASE_URL>/api/docs`. Wichtige Endpunkte:
 
-1. In der Web-Oberfläche unter **Einstellungen → API-Tokens** ein Token erstellen.
-2. Bei jedem Request `Authorization: Bearer <token>` mitsenden.
-3. Vollständige, interaktive Doku: `<BASE_URL>/api/docs` (OpenAPI-JSON: `/api/openapi.json`).
-
-| Methode | Pfad | Zweck |
-|---|---|---|
-| GET | `/api/targets` | Scheibendefinitionen (Maße in mm) |
-| GET/POST | `/api/trainings` | Trainings auflisten / anlegen |
-| GET/PATCH/DELETE | `/api/trainings/{id}` | Training inkl. Serien |
-| POST | `/api/trainings/{id}/series` | Serie anlegen, `multipart/form-data` mit `image` (optional), `manual_total`, `manual_shots` |
-| GET/PATCH/DELETE | `/api/series/{id}` | Serie; PATCH: `manual_total`, `manual_shots` (null = automatisch), `calib`, `notes` |
-| PUT | `/api/series/{id}/hits` | alle Treffer ersetzen: `[{"x": 1.2, "y": -0.8}]` |
-| POST | `/api/series/{id}/redetect` | Erkennung neu ausführen |
-| GET | `/api/series/{id}/image` | entzerrtes Foto (`?original=true` für Original) |
-| GET | `/api/series/{id}/target.svg` | digitalisierte Scheibe |
-| GET | `/api/stats?target_type=lg10` | Verlauf |
-
-Trefferkoordinaten: Millimeter relativ zur Scheibenmitte, `x` nach rechts, `y` nach unten.
-Kalibrierung (`calib`): `cx`, `cy` (Mitte in Pixeln des entzerrten Fotos), `ppmm` (Pixel pro mm), `w`, `h`.
-
-## Ressourcen
-
-- Eine Python-/Uvicorn-Instanz mit einem Worker, SQLite, keine weiteren Dienste
-- Bildanalyse nur beim Upload; gleichzeitig läuft immer nur eine Analyse
-- Fotos werden im Browser vor dem Upload auf max. 2400 px verkleinert
-- Im Test: ca. 90 MB RAM im Leerlauf, Spitze ca. 270 MB während der Analyse eines 12-MP-Fotos,
-  ca. 1–2 s pro Bild (Werte hängen von Hardware und Bildgröße ab)
+| Pfad | Zweck |
+|---|---|
+| `GET /api/trainings?weapon_id=&ammo_id=&category=KW&distance=25&days=90&target_type=` | Ergebnisse gefiltert |
+| `POST /api/trainings` | Training anlegen (mit `weapon_id` werden Vorgaben der Waffe übernommen) |
+| `POST /api/trainings/{id}/series` | Serie mit Foto (`multipart`, Feld `image`) oder manuell |
+| `PUT /api/series/{id}/hits` | Treffer setzen (mm relativ zur Mitte, x rechts, y unten) |
+| `POST /api/trainings/{id}/book-ammo` | Munitionsverbrauch abbuchen |
+| `GET/POST /api/weapons`, `GET /api/weapons/{id}` | Waffen inkl. passender Munition |
+| `GET/POST /api/ammo`, `POST /api/ammo/{id}/adjust` | Munition und Bestandsbuchungen |
+| `GET /api/dashboard?…` | alle Dashboard-Kennzahlen (gleiche Filter wie Ergebnisse) |
 
 ## Projektstruktur
 
 ```
-app/main.py      REST-API
-app/auth.py      OIDC-Login, Header-Auth, API-Tokens
-app/detect.py    Bilderkennung (Spiegel, Entzerrung, Treffer)
-app/targets.py   Scheibenmaße & Wertung
-app/render.py    SVG der digitalen Scheibe
-static/          Web-Oberfläche (Vanilla JS, PWA)
+app/main.py       Trainings, Serien, Statistik, Dashboard
+app/auth.py       Login (lokal, MFA, OIDC, Header), Sitzungen
+app/users.py      Konto, MFA-Verwaltung, API-Tokens, Benutzerverwaltung
+app/inventory.py  Waffen und Munition
+app/security.py   Passwort-Hashing, TOTP, Login-Sperre
+app/detect.py     Bilderkennung
+app/targets.py    Scheibenmaße & Wertung
+static/           Web-Oberfläche (Vanilla JS, PWA)
 ```

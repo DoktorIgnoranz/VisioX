@@ -1,15 +1,14 @@
 """Digitalisierte Scheibe als SVG (nur Ringe + Treffer)."""
 from xml.sax.saxutils import escape
 
-from .targets import ring_radius, group_stats
+from .targets import group_stats, ring_radius
 
 
 def target_svg(t: dict, hits: list[tuple[float, float]], caliber: float | None = None,
-               scoring: str = "ring", title: str = "", size: int = 600) -> str:
+               title: str = "", size: int = 600) -> str:
     cal = caliber or t["caliber"]
     r1 = t["ring1_d"] / 2
-    m = r1 * 0.08
-    vb = r1 + m
+    vb = r1 * 1.08
     black_r = t["black_d"] / 2
     lw = t["step_d"] * 0.012
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{-vb} {-vb} {2*vb} {2*vb}" '
@@ -21,10 +20,9 @@ def target_svg(t: dict, hits: list[tuple[float, float]], caliber: float | None =
     out.append(f'<circle r="{black_r}" fill="#111"/>')
     for n in range(2, 11):
         r = ring_radius(t, n)
-        if r <= 0:
-            continue
-        col = "#fff" if r < black_r - 1e-6 else "#000"
-        out.append(f'<circle r="{r}" fill="none" stroke="{col}" stroke-width="{lw}"/>')
+        if r > 0:
+            col = "#fff" if r < black_r - 1e-6 else "#000"
+            out.append(f'<circle r="{r}" fill="none" stroke="{col}" stroke-width="{lw}"/>')
     if t["inner_r"] > 0:
         out.append(f'<circle r="{t["inner_r"]}" fill="none" stroke="#fff" stroke-width="{lw}"/>')
     fs = t["step_d"] * 0.28
