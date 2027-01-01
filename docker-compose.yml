@@ -1,0 +1,16 @@
+services:
+  visiox:
+    build: .
+    image: visiox:latest
+    container_name: visiox
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 384M
