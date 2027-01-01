@@ -21,7 +21,9 @@ function qs(obj) { const p = new URLSearchParams(); for (const [k, v] of Object.
 async function api(path, opts = {}) {
   const o = {credentials: "same-origin", headers: {}, ...opts};
   if ("json" in o) { o.body = JSON.stringify(o.json); o.headers["Content-Type"] = "application/json"; delete o.json; }
-  const r = await fetch(path, o);
+  let r;
+  try { r = await fetch(path, o); }
+  catch { const err = new Error("Keine Verbindung zum Server"); err.offline = true; throw err; }
   if (r.status === 401 && !path.startsWith("/api/auth/")) { ME = null; showLogin(); throw new Error("401"); }
   if (!r.ok) {
     let d; try { d = (await r.json()).detail; } catch {}
@@ -33,6 +35,8 @@ async function api(path, opts = {}) {
   return r.status === 204 ? null : r.json();
 }
 /* Button während einer Aktion sperren und Fehler als Toast zeigen */
+const isOfflineErr = e => e && (e.offline || !navigator.onLine);
+const EVENT_TYPES = {training: "Training", club: "Vereinsabend", competition: "Wettkampf"};
 function action(btn, fn) {
   btn.addEventListener("click", async e => {
     e.preventDefault(); if (btn.disabled) return; btn.disabled = true;
@@ -57,13 +61,14 @@ applyTheme(localStorage.getItem("vx_theme") || "auto");
 function renderNav() {
   const nav = $("#nav");
   if (!ME) { nav.innerHTML = ""; return; }
-  const items = [["#/", "Dashboard"], ["#/results", "Ergebnisse"], ["#/weapons", "Waffen"], ["#/ammo", "Munition"], ["#/settings", "Konto"]];
-  if (ME.is_admin && ME.auth_mode === "app") items.push(["#/admin/users", "Benutzer"]);
+  const items = [["#/", "Dashboard"], ["#/results", "Ergebnisse"], ["#/analysis", "Analyse"], ["#/weapons", "Waffen"], ["#/ammo", "Munition"], ["#/settings", "Konto"]];
+  if (ME.is_admin) items.push(["#/admin/users", "Admin"]);
   const h = location.hash || "#/";
   nav.innerHTML = items.map(([href, label]) => {
     const act = href === "#/" ? (h === "#/" || h === "" || h === "#") : h.startsWith(href) ||
       (href === "#/results" && /^#\/(training|series)/.test(h)) || (href === "#/weapons" && h.startsWith("#/weapon/")) ||
-      (href === "#/ammo" && h.startsWith("#/ammo/"));
+      (href === "#/ammo" && h.startsWith("#/ammo/")) || (href === "#/admin/users" && h.startsWith("#/admin")) ||
+      (href === "#/results" && h.startsWith("#/offline"));
     return `<a href="${href}" class="${act ? "act" : ""}">${label}</a>`;
   }).join("");
 }
@@ -82,7 +87,9 @@ async function showLogin() {
       <div style="margin-bottom:.9rem"><label for="lp">Passwort</label><input id="lp" type="password" autocomplete="current-password" required></div>
       <button class="pri" type="submit" style="width:100%;justify-content:center">Anmelden</button></form>` : ""}
     ${AUTH.oidc ? `${AUTH.local ? `<p class="muted small" style="text-align:center;margin:.9rem 0">oder</p>` : ""}<a class="btn" style="width:100%;justify-content:center" href="/auth/login">${esc(AUTH.oidc_button)}</a>` : ""}
-    ${!AUTH.local && !AUTH.oidc ? `<p class="muted">Keine Anmeldemethode konfiguriert.</p>` : ""}`);
+    ${!AUTH.local && !AUTH.oidc ? `<p class="muted">Keine Anmeldemethode konfiguriert.</p>` : ""}
+    ${AUTH.local ? `<p style="text-align:center;margin:.9rem 0 0"><a href="#/" id="forgot" class="small">Passwort vergessen?</a></p>` : ""}`);
+  $("#forgot")?.addEventListener("click", e => { e.preventDefault(); showForgot(); });
   const f = $("#lf");
   if (f) f.addEventListener("submit", async e => {
     e.preventDefault();
@@ -92,6 +99,38 @@ async function showLogin() {
     } catch (err) { toast(err.message); }
   });
   $("#lu")?.focus();
+}
+function showForgot() {
+  if (!AUTH.forgot) {
+    authShell(`<h2>Passwort vergessen</h2><p>Der E-Mail-Versand ist auf diesem Server nicht eingerichtet. Bitte wende dich an deinen Administrator – er kann dein Passwort zurücksetzen.</p>
+      <a href="#/" class="btn" id="fback">Zurück zur Anmeldung</a>`);
+  } else {
+    authShell(`<h2>Passwort vergessen</h2><p class="muted small">Gib deinen Benutzernamen oder deine E-Mail-Adresse ein. Du erhältst einen Link zum Zurücksetzen (60 Minuten gültig).</p>
+      <form id="ff"><input id="fl" autocomplete="username" required placeholder="Benutzername oder E-Mail" aria-label="Benutzername oder E-Mail">
+      <button class="pri" type="submit" style="width:100%;justify-content:center;margin-top:.8rem">Link anfordern</button></form>
+      <p style="text-align:center"><a href="#/" id="fback" class="small">Zurück zur Anmeldung</a></p>`);
+    $("#ff").addEventListener("submit", async e => {
+      e.preventDefault();
+      try { const r = await api("/api/auth/forgot", {method: "POST", json: {login: val("fl")}}); $(".auth .card").innerHTML = `<h2>E-Mail unterwegs</h2><p>${esc(r.message)}</p><p class="muted small">Bitte auch den Spam-Ordner prüfen.</p><a href="#/" class="btn" id="fback">Zurück zur Anmeldung</a>`; $("#fback").addEventListener("click", ev => { ev.preventDefault(); showLogin(); }); }
+      catch (err) { toast(err.message); }
+    });
+  }
+  $("#fback").addEventListener("click", e => { e.preventDefault(); showLogin(); });
+}
+async function showReset(token) {
+  authShell(`<h2>Neues Passwort festlegen</h2><div id="rbox"><p class="muted">Prüfe Link …</p></div>`);
+  let info;
+  try { info = await api("/api/auth/reset/check?token=" + encodeURIComponent(token)); }
+  catch (err) { $("#rbox").innerHTML = `<p>${esc(err.message)}</p><a class="btn" href="#/" id="rl">Zur Anmeldung</a>`; $("#rl").addEventListener("click", e => { e.preventDefault(); history.replaceState(null, "", "/#/"); showLogin(); }); return; }
+  $("#rbox").innerHTML = `<p class="small">Benutzer: <strong>${esc(info.username || "")}</strong></p><form id="rf" class="form" style="grid-template-columns:1fr">
+    <div><label for="rp">Neues Passwort</label><input id="rp" type="password" required autocomplete="new-password"><p class="muted small">Mind. 10 Zeichen, Groß-/Kleinbuchstaben und eine Ziffer.</p></div>
+    <div><label for="rp2">Wiederholen</label><input id="rp2" type="password" required autocomplete="new-password"></div><button class="pri" type="submit">Passwort speichern</button></form>`;
+  $("#rf").addEventListener("submit", async e => {
+    e.preventDefault();
+    if ($("#rp").value !== $("#rp2").value) return toast("Die Passwörter stimmen nicht überein");
+    try { await api("/api/auth/reset", {method: "POST", json: {token, password: $("#rp").value}}); toast("Passwort geändert – bitte anmelden"); history.replaceState(null, "", "/#/"); showLogin(); }
+    catch (err) { toast(err.message); }
+  });
 }
 function showMfaLogin() {
   authShell(`<h2>Zwei-Faktor-Bestätigung</h2><p class="muted small">Code aus der Authenticator-App oder einen Wiederherstellungscode eingeben.</p>
@@ -159,6 +198,7 @@ function showRecoveryCodes(box, codes, done) {
   $("#rdone", box).addEventListener("click", done);
 }
 async function logout() {
+  try { await caches.delete(API_CACHE); } catch {}
   if (ME?.source === "oidc") { location.href = "/auth/logout"; return; }
   await api("/api/auth/logout", {method: "POST"});
   ME = null; location.hash = "#/"; showLogin();
@@ -178,7 +218,8 @@ function groupStats(hits) {
   const n = hits.length, mx = hits.reduce((a, h) => a + h.x, 0) / n, my = hits.reduce((a, h) => a + h.y, 0) / n;
   let sp = 0;
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) sp = Math.max(sp, Math.hypot(hits[i].x - hits[j].x, hits[i].y - hits[j].y));
-  return {mx, my, spread: sp};
+  const mr = hits.reduce((a, h) => a + Math.hypot(h.x - mx, h.y - my), 0) / n;
+  return {mx, my, spread: sp, mr};
 }
 function ringsSVG(t, overlay) {
   const r1 = t.ring1_d / 2, br = t.black_d / 2;
@@ -279,12 +320,13 @@ async function filterBar(el, values, onChange, withPeriod = true) {
   el.innerHTML = `<div class="filters">
     ${withPeriod ? `<div><label for="f_days">Zeitraum</label><select id="f_days">${opt("", "Gesamt", values.days)}${opt(30, "30 Tage", values.days)}${opt(90, "90 Tage", values.days)}${opt(180, "6 Monate", values.days)}${opt(365, "12 Monate", values.days)}</select></div>` : ""}
     <div><label for="f_weapon">Waffe</label><select id="f_weapon">${opt("", "Alle", values.weapon_id)}${o.weapons.map(w => opt(w.id, w.name, values.weapon_id)).join("")}</select></div>
+    <div><label for="f_event">Art</label><select id="f_event">${opt("", "Alle", values.event_type)}${Object.entries(EVENT_TYPES).map(([k, v]) => opt(k, v, values.event_type)).join("")}</select></div>
     <div><label for="f_cat">KW / LW</label><select id="f_cat">${opt("", "Alle", values.category)}${opt("KW", "Kurzwaffe", values.category)}${opt("LW", "Langwaffe", values.category)}</select></div>
     <div><label for="f_dist">Distanz</label><select id="f_dist">${opt("", "Alle", values.distance)}${o.distances.map(d => opt(d, fmt(d, 0) + " m", values.distance)).join("")}</select></div>
     <div><label for="f_ammo">Munition</label><select id="f_ammo">${opt("", "Alle", values.ammo_id)}${o.ammo.map(a => opt(a.id, a.name + (a.caliber ? ` (${a.caliber})` : ""), values.ammo_id)).join("")}</select></div>
     <div><label for="f_target">Scheibe</label><select id="f_target">${opt("", "Alle", values.target_type)}${Object.values(TARGETS).map(t => opt(t.key, t.name, values.target_type)).join("")}</select></div>
     <div><button type="button" id="f_reset" class="sm">Filter zurücksetzen</button></div></div>`;
-  const read = () => ({days: withPeriod ? val("f_days") : "", weapon_id: val("f_weapon"), category: val("f_cat"), distance: val("f_dist"), ammo_id: val("f_ammo"), target_type: val("f_target")});
+  const read = () => ({days: withPeriod ? val("f_days") : "", weapon_id: val("f_weapon"), category: val("f_cat"), distance: val("f_dist"), ammo_id: val("f_ammo"), target_type: val("f_target"), event_type: val("f_event")});
   $$("select", el).forEach(s => s.addEventListener("change", () => onChange(read())));
   $("#f_reset", el).addEventListener("click", () => onChange({}));
 }
@@ -306,6 +348,9 @@ const routes = [
   [/^#\/ammo\/(\d+)$/, m => viewAmmo(+m[1])],
   [/^#\/settings$/, viewSettings],
   [/^#\/admin\/users$/, viewUsers],
+  [/^#\/admin\/system$/, viewSystem],
+  [/^#\/analysis/, viewAnalysis],
+  [/^#\/offline\/(L\d+)$/, m => viewOfflineTraining(m[1])],
 ];
 async function route() {
   if (!ME) return;
@@ -321,7 +366,10 @@ async function route() {
   }
   $view.innerHTML = `<div class="card">Seite nicht gefunden. <a href="#/">Zum Dashboard</a></div>`;
 }
-window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => {
+  if (location.hash.startsWith("#/reset")) { showReset(hashQuery().get("token") || ""); return; }
+  route(); window.scrollTo(0, 0);
+});
 
 // ============================================================ Dashboard (anpassbar)
 const WIDGETS = {
@@ -337,9 +385,11 @@ const WIDGETS = {
   by_category: {title: "Kurzwaffe / Langwaffe", size: "half"},
   by_target: {title: "Leistung nach Scheibe", size: "half"},
   ammo: {title: "Munitionsbestand", size: "half"},
+  maintenance: {title: "Wartung & Schusszähler", size: "half"},
+  by_event: {title: "Training / Verein / Wettkampf", size: "half"},
   recent: {title: "Letzte Trainings", size: "full"},
 };
-const DEFAULT_LAYOUT = ["kpis", "trend", "monthly", "rings", "by_weapon", "ammo", "recent"].map(id => ({id, size: WIDGETS[id].size}));
+const DEFAULT_LAYOUT = ["kpis", "trend", "monthly", "rings", "by_weapon", "ammo", "maintenance", "by_event", "recent"].map(id => ({id, size: WIDGETS[id].size}));
 const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
 const mLabel = m => MONTHS[+m.slice(5, 7) - 1] + " " + m.slice(2, 4);
 
@@ -365,6 +415,10 @@ function widgetBody(id, d) {
     case "by_distance": return perf(d.by_distance);
     case "by_category": return perf(d.by_category);
     case "by_target": return perf(d.by_target);
+    case "by_event": return perf(d.by_event);
+    case "maintenance": return d.maintenance.length ? `<table class="tbl">${d.maintenance.map(m => `<tr><td><a href="#/weapon/${m.id}">${esc(m.name)}</a><br><span class="muted small">gesamt ${m.total_shots.toLocaleString("de-DE")} Schuss</span></td>
+      <td style="text-align:right">${m.since_cleaning.toLocaleString("de-DE")}${m.clean_interval ? ` / ${m.clean_interval.toLocaleString("de-DE")}` : ""} <span class="muted small">seit Reinigung</span> ${careBadge(m)}</td></tr>`).join("")}</table>`
+      : `<p class="muted small">Keine aktiven Waffen.</p>`;
     case "ammo": return d.ammo.length ? `<table class="tbl">${d.ammo.map(a => `<tr><td><a href="#/ammo/${a.id}">${esc(a.name)}</a><br><span class="muted small">${esc(a.caliber || "")}</span></td>
       <td style="text-align:right"><strong>${a.stock.toLocaleString("de-DE")}</strong> ${a.low ? '<span class="badge red">niedrig</span>' : ""}</td></tr>`).join("")}</table>`
       : `<p class="muted small">Noch keine Munition angelegt. <a href="#/ammo/new">Jetzt anlegen</a></p>`;
@@ -372,9 +426,12 @@ function widgetBody(id, d) {
   }
   return "";
 }
+function careBadge(w) {
+  return {due: '<span class="badge red">Reinigung fällig</span>', soon: '<span class="badge warn">bald reinigen</span>'}[w.clean_state] || "";
+}
 function trainingItem(t) {
   return `<li><a class="item" href="#/training/${t.id}"><span><strong>${fmtDate(t.date)}</strong> · ${esc(t.weapon_name || t.target_name)}<br>
-    <span class="muted small">${esc([t.target_name, t.distance ? fmt(t.distance, 0) + " m" : "", t.category ? catName(t.category) : "", t.ammo_name, t.location].filter(Boolean).join(" · "))}</span></span>
+    <span class="muted small">${t.event_type && t.event_type !== "training" ? `<span class="badge ${t.event_type === "competition" ? "red" : ""}">${esc(t.event_label)}</span> ` : ""}${esc([t.event_name, t.target_name, t.distance ? fmt(t.distance, 0) + " m" : "", t.category ? catName(t.category) : "", t.ammo_name, t.location].filter(Boolean).join(" · "))}</span></span>
     <span style="text-align:right"><span class="big">${fmt(t.total, t.scoring === "decimal" ? 1 : 0)}</span><br>
     <span class="muted small">${t.shots} Schuss · Ø ${fmt(t.avg_per_shot, 2)}</span></span></a></li>`;
 }
@@ -433,9 +490,23 @@ async function viewResults() {
   const shots = trs.reduce((a, t) => a + t.shots, 0), total = trs.reduce((a, t) => a + t.total, 0);
   $view.innerHTML = `<div class="row between"><h1>Ergebnisse</h1><a class="btn pri" href="#/training/new${filters.weapon_id ? "?weapon_id=" + filters.weapon_id : ""}">+ Neues Training</a></div>
     <div class="card" id="rfilter"></div>
+    <details class="card" id="exp"><summary><strong>📄 Schießbuch exportieren (PDF / CSV)</strong></summary>
+      <p class="muted small">Exportiert die Einträge mit den oben gesetzten Filtern (Waffe, KW/LW, Art …) im gewählten Zeitraum – z. B. als Nachweis der regelmäßigen Schießaktivität.</p>
+      <div class="form"><div><label for="e_from">Von</label><input id="e_from" type="date" value="${new Date(Date.now() - 364 * 864e5).toISOString().slice(0, 10)}"></div>
+        <div><label for="e_to">Bis</label><input id="e_to" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+        <div><label for="e_sig">Unterschrift / Stempel</label><select id="e_sig"><option value="footer">Bestätigungsfeld am Ende</option><option value="row">Spalte je Eintrag</option><option value="none">ohne</option></select></div>
+        <div><label for="e_title">Titel (optional)</label><input id="e_title" placeholder="Schießbuch"></div></div>
+      <div class="row" style="margin-top:.8rem"><button type="button" class="pri" id="e_pdf">PDF herunterladen</button><button type="button" id="e_csv">CSV herunterladen</button></div></details>
     <div class="card"><div class="row small muted" style="margin-bottom:.4rem">${trs.length} Training(s) · ${shots.toLocaleString("de-DE")} Schuss · Ø ${fmt(shots ? total / shots : null, 2)} Ringe/Schuss</div>
     <ul class="list">${trs.length ? trs.map(trainingItem).join("") : `<li class="muted" style="padding:1rem 0">Keine Ergebnisse für diese Filter.</li>`}</ul></div>`;
   await filterBar($("#rfilter"), filters, f => { location.hash = "#/results" + qs(f); });
+  const exp = kind => {
+    const f = {...filters, days: "", date_from: val("e_from"), date_to: val("e_to")};
+    if (kind === "pdf") Object.assign(f, {signature: val("e_sig"), title: val("e_title")});
+    location.href = `/api/export/logbook.${kind}` + qs(f);
+  };
+  $("#e_pdf").addEventListener("click", () => exp("pdf"));
+  $("#e_csv").addEventListener("click", () => exp("csv"));
 }
 
 // ============================================================ Training anlegen / bearbeiten
@@ -447,9 +518,12 @@ async function viewTrainingForm(id) {
   $view.innerHTML = `<h1>${id ? "Training bearbeiten" : "Neues Training"}</h1>
   <form class="card" id="tf"><div class="form">
     <div><label for="f_date">Datum</label><input id="f_date" type="date" required value="${esc(tr.date)}"></div>
+    <div><label for="t_event">Art</label><select id="t_event">${Object.entries(EVENT_TYPES).map(([k, v]) => opt(k, v, tr.event_type || "training")).join("")}</select></div>
+    <div><label for="t_evname">Veranstaltung / Schießstand</label><input id="t_evname" maxlength="200" value="${esc(tr.event_name)}" placeholder="z. B. Kreismeisterschaft, SV Musterstadt"></div>
     <div><label for="t_weapon">Waffe (Vorlage)</label><select id="t_weapon">${opt("", "– keine –", tr.weapon_id)}${weapons.filter(w => w.active || w.id === tr.weapon_id).map(w => opt(w.id, `${w.name}${w.caliber ? " (" + w.caliber + ")" : ""}`, tr.weapon_id)).join("")}</select>
       ${weapons.length ? "" : `<p class="small muted">Tipp: Unter <a href="#/weapon/new">Waffen</a> Vorlagen anlegen.</p>`}</div>
-    <div><label for="t_ammo">Munition</label><select id="t_ammo"></select><p class="small muted" id="ammo_hint"></p></div>
+    <div><label for="t_ammo">Munition</label><select id="t_ammo"></select><p class="small muted" id="ammo_hint"></p>
+      <label class="check small"><input type="checkbox" id="t_auto" ${tr.ammo_auto === 0 ? "" : "checked"}> Aus eigenem Lager abbuchen</label></div>
     <div><label for="t_cat">Kurz- / Langwaffe</label><select id="t_cat">${opt("LW", "Langwaffe (LW)", tr.category)}${opt("KW", "Kurzwaffe (KW)", tr.category)}</select></div>
     <div><label for="t_dist">Distanz in m</label><input id="t_dist" type="number" min="1" step="any" inputmode="decimal" value="${tr.distance ?? ""}"></div>
     <div><label for="t_type">Scheibe</label><select id="t_type">${Object.values(TARGETS).map(t => opt(t.key, t.name, tr.target_type || localStorage.getItem("vx_last_type") || "lg10")).join("")}</select></div>
@@ -458,7 +532,7 @@ async function viewTrainingForm(id) {
     <div><label for="t_loc">Ort / Stand</label><input id="t_loc" value="${esc(tr.location)}"></div>
     <div class="full"><label for="t_notes">Notizen</label><textarea id="t_notes" rows="3">${esc(tr.notes)}</textarea></div>
   </div>
-  ${id && tr.ammo_booked ? `<p class="muted small">Hinweis: Wird die Munition geändert, werden bereits abgebuchte ${tr.ammo_booked} Schuss automatisch zurückgebucht.</p>` : ""}
+  <p class="muted small">Munitionsabzug: Die Schusszahl wird automatisch vom Lager abgebucht und bei Änderungen angeglichen. Haken entfernen, wenn Fremd- oder Vereinsmunition geschossen wurde.</p>
   <div class="row" style="margin-top:1rem"><button class="pri" type="submit">Speichern</button><a class="btn" href="${id ? `#/training/${id}` : "#/results"}">Abbrechen</a></div></form>`;
   const wSel = $("#t_weapon"), aSel = $("#t_ammo"), typeSel = $("#t_type"), calEl = $("#t_cal");
   const fillAmmo = (cur) => {
@@ -489,14 +563,22 @@ async function viewTrainingForm(id) {
   ph();
   $("#tf").addEventListener("submit", async e => {
     e.preventDefault();
-    const body = {date: val("f_date"), weapon_id: +wSel.value || null, ammo_id: +aSel.value || null, category: val("t_cat"),
+    const body = {date: val("f_date"), event_type: val("t_event"), event_name: strOrNull(val("t_evname")), ammo_auto: $("#t_auto").checked,
+      weapon_id: +wSel.value || null, ammo_id: +aSel.value || null, category: val("t_cat"),
       distance: numOrNull(val("t_dist")), target_type: typeSel.value, scoring: val("t_scoring"), caliber: numOrNull(val("t_cal")),
       location: strOrNull(val("t_loc")), notes: strOrNull(val("t_notes"))};
     try {
       localStorage.setItem("vx_last_type", body.target_type);
       const r = await api(id ? `/api/trainings/${id}` : "/api/trainings", {method: id ? "PATCH" : "POST", json: body});
       location.hash = `#/training/${r.id}`;
-    } catch (err) { if (err.message !== "401") toast(err.message); }
+    } catch (err) {
+      if (!id && isOfflineErr(err)) {  // offline: lokal speichern und später synchronisieren
+        const localId = "L" + Date.now();
+        await outbox.add({type: "training", localId, body, uid: ME.id});
+        toast("Offline gespeichert – wird synchronisiert, sobald wieder Netz da ist");
+        location.hash = `#/offline/${localId}`;
+      } else if (err.message !== "401") toast(err.message);
+    }
   });
 }
 
@@ -517,9 +599,10 @@ async function viewTraining(id) {
   const t = TARGETS[tr.target_type];
   const d = tr.scoring === "decimal" ? 1 : 0;
   const info = [
+    ["Art", `${esc(tr.event_label)}${tr.event_name ? " · " + esc(tr.event_name) : ""}`],
     ["Waffe", tr.weapon_id ? `<a href="#/weapon/${tr.weapon_id}">${esc(tr.weapon_name)}</a>` : esc(tr.weapon_name || "–")],
-    ["Munition", tr.ammo_id ? `<a href="#/ammo/${tr.ammo_id}">${esc(tr.ammo_name)}</a>` : "–"],
-    ["Art", catName(tr.category)], ["Distanz", tr.distance ? fmt(tr.distance, 0) + " m" : "–"], ["Scheibe", esc(tr.target_name)],
+    ["Munition", tr.ammo_id ? `<a href="#/ammo/${tr.ammo_id}">${esc(tr.ammo_name)}</a>${tr.ammo_lot ? ` <span class="muted small">Los ${esc(tr.ammo_lot)}</span>` : ""}` : "–"],
+    ["KW / LW", catName(tr.category)], ["Distanz", tr.distance ? fmt(tr.distance, 0) + " m" : "–"], ["Scheibe", esc(tr.target_name)],
     ["Wertung", tr.scoring === "decimal" ? "Zehntel" : "Ganze Ringe"], ["Ort", esc(tr.location || "–")]];
   $view.innerHTML = `
   <div class="row between"><h1>${fmtDate(tr.date)} · ${esc(tr.weapon_name || tr.target_name)}</h1>
@@ -531,8 +614,9 @@ async function viewTraining(id) {
     <div class="kpi"><div class="muted small">Innenzehner</div><div class="v">${tr.inner_tens}</div></div></div>
     <table class="tbl" style="margin-top:.8rem">${info.map(([k, v]) => `<tr><th style="width:35%">${k}</th><td>${v}</td></tr>`).join("")}</table>
     ${tr.notes ? `<p class="small">${esc(tr.notes)}</p>` : ""}</div>
-  ${tr.ammo_id ? `<div class="card row between"><div><strong>Munitionsverbrauch</strong><br><span class="muted small">${tr.ammo_booked} Schuss abgebucht · Lagerbestand ${tr.ammo_stock ?? "–"}</span></div>
-    ${tr.ammo_pending ? `<button class="pri" type="button" id="book">${tr.ammo_pending > 0 ? `${tr.ammo_pending} Schuss abbuchen` : `${-tr.ammo_pending} Schuss zurückbuchen`}</button>` : `<span class="badge ok">aktuell</span>`}</div>` : ""}
+  ${tr.ammo_id ? `<div class="card row between"><div><strong>Munitionsverbrauch</strong><br><span class="muted small">${tr.ammo_auto ? `${tr.ammo_booked} Schuss automatisch abgebucht` : "Fremd-/Vereinsmunition – kein Abzug vom Lager"} · Lagerbestand ${tr.ammo_stock ?? "–"}</span>
+      ${tr.ammo_low ? ` <span class="badge red">Mindestbestand erreicht</span>` : ""}</div>
+    <label class="check small"><input type="checkbox" id="autoAmmo" ${tr.ammo_auto ? "checked" : ""}> aus eigenem Lager</label></div>` : ""}
   <div class="card"><h2>Serie hinzufügen</h2>
     <div class="row">
       <label class="btn pri" style="margin:0">📷 Foto aufnehmen<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
@@ -544,17 +628,27 @@ async function viewTraining(id) {
   <div class="grid">${tr.series.map(s => `
     <a class="card series-card" href="#/series/${s.id}">${digitalTarget(t, s.hits, tr.caliber)}
       <div class="row between" style="margin-top:.5rem"><strong>Serie ${s.position}</strong><span class="big">${fmt(s.total, d)}</span></div>
-      <div class="muted small">${s.shots} Schuss${s.overridden ? ' · <span class="badge">manuell korrigiert</span>' : ""}${s.detect_info?.warnings?.length ? ' · <span class="badge warn">prüfen</span>' : ""}</div>
+      <div class="muted small">${s.shots} Schuss${s.scoring === "decimal" ? " · Zehntel" : ""}${s.group && s.hits.length > 1 ? ` · Streukreis ${fmt(s.group.spread, 1)} mm${s.group.spread_moa ? ` (${fmt(s.group.spread_moa, 1)} MOA)` : ""}` : ""}${s.overridden ? ' · <span class="badge">manuell korrigiert</span>' : ""}${s.detect_info?.warnings?.length ? ' · <span class="badge warn">prüfen</span>' : ""}</div>
+      ${s.notes ? `<div class="small" style="margin-top:.3rem">📝 ${esc(s.notes)}</div>` : ""}
     </a>`).join("")}</div>`;
   const stat = $("#upstat");
   action($("#del"), async () => {
-    if (!confirm("Training inkl. aller Serien und Bilder löschen? (Bereits abgebuchte Munition bleibt abgebucht.)")) return;
+    if (!confirm("Training inkl. aller Serien und Bilder löschen? Automatisch abgebuchte Munition wird zurückgebucht.")) return;
     await api(`/api/trainings/${id}`, {method: "DELETE"}); location.hash = "#/results";
   });
-  if ($("#book")) action($("#book"), async () => { await api(`/api/trainings/${id}/book-ammo`, {method: "POST"}); toast("Lagerbestand aktualisiert"); viewTraining(id); });
+  $("#autoAmmo")?.addEventListener("change", async e => {
+    try { await api(`/api/trainings/${id}`, {method: "PATCH", json: {ammo_auto: e.target.checked}}); toast("Lagerbestand aktualisiert"); viewTraining(id); }
+    catch (err) { if (err.message !== "401") toast(err.message); }
+  });
   action($("#manual"), async () => {
-    const s = await api(`/api/trainings/${id}/series`, {method: "POST", body: new FormData()});
-    location.hash = `#/series/${s.id}`;
+    try {
+      const s = await api(`/api/trainings/${id}/series`, {method: "POST", body: new FormData()});
+      location.hash = `#/series/${s.id}`;
+    } catch (err) {
+      if (!isOfflineErr(err)) throw err;
+      const m = await manualPrompt(); if (!m) return;
+      await outbox.add({type: "series", trainingId: id, ...m, uid: ME.id}); toast("Offline gespeichert"); updateOutboxBanner();
+    }
   });
   const upload = async files => {
     let last = null;
@@ -562,7 +656,11 @@ async function viewTraining(id) {
       stat.textContent = `Lade hoch und werte aus … (${i + 1}/${files.length})`;
       const fd = new FormData();
       fd.append("image", await shrinkImage(f), "scheibe.jpg");
-      try { last = await api(`/api/trainings/${id}/series`, {method: "POST", body: fd}); } catch (e) { if (e.message !== "401") toast(e.message); }
+      try { last = await api(`/api/trainings/${id}/series`, {method: "POST", body: fd}); }
+      catch (e) {
+        if (isOfflineErr(e)) { await outbox.add({type: "series", trainingId: id, blob: fd.get("image"), uid: ME.id}); stat.textContent = "Offline – Foto lokal gespeichert, Auswertung folgt bei Verbindung."; updateOutboxBanner(); return; }
+        if (e.message !== "401") toast(e.message);
+      }
     }
     if (files.length === 1 && last) location.hash = `#/series/${last.id}`; else viewTraining(id);
   };
@@ -573,7 +671,7 @@ async function viewTraining(id) {
 async function viewSeries(id) {
   const s = await api(`/api/series/${id}`);
   const tr = s.training, t = TARGETS[tr.target_type], cal = tr.caliber || t.caliber;
-  const dec = tr.scoring === "decimal";
+  let dec = s.scoring === "decimal";
   const st = {hits: s.hits.map(h => ({x: h.x, y: h.y, source: h.source})), calib: s.calib ? {...s.calib} : null,
     mode: "view", tab: s.has_image ? "photo" : "digital", zoom: 1, sel: null, dirty: false, calibDirty: false, timer: null, drag: null};
   $view.innerHTML = `
@@ -596,7 +694,11 @@ async function viewSeries(id) {
           <div class="row" style="flex-wrap:nowrap"><input id="mt" type="number" step="${dec ? "0.1" : "1"}" min="0" value="${s.manual_total ?? ""}"><button type="button" id="mt_save">OK</button></div></div>
         <div style="margin-top:.6rem"><label for="ms">Schusszahl (leer = Anzahl Treffer)</label>
           <div class="row" style="flex-wrap:nowrap"><input id="ms" type="number" step="1" min="0" value="${s.manual_shots ?? ""}"><button type="button" id="ms_save">OK</button></div></div>
+        <div style="margin-top:.6rem"><label for="sc_mode">Wertung dieses Durchgangs</label>
+          <select id="sc_mode"><option value="">wie Training (${tr.scoring === "decimal" ? "Zehntel" : "ganze Ringe"})</option><option value="ring" ${s.scoring_override === "ring" ? "selected" : ""}>Ganze Ringe</option><option value="decimal" ${s.scoring_override === "decimal" ? "selected" : ""}>Zehntelwertung (z. B. 10,9)</option></select></div>
         <div class="small muted" id="group" style="margin-top:.6rem"></div></div>
+      <div class="card"><label for="snotes">Notizen & Bedingungen</label><textarea id="snotes" rows="3" maxlength="5000" placeholder="z. B. Visierung 2 Klicks hoch, Wind von links, Gegenlicht">${esc(s.notes)}</textarea>
+        <button type="button" id="snotes_save" style="margin-top:.5rem">Notiz speichern</button></div>
       <div class="card shots"><h2>Treffer</h2><table id="shots"></table></div>
       <div class="row">${s.has_image ? `<button type="button" id="redetect">🔄 Neu erkennen</button>` : ""}
         <a class="btn" href="${s.svg_url}" download="serie-${s.position}.svg">⬇️ SVG</a><button type="button" class="danger" id="sdel">Serie löschen</button></div>
@@ -634,8 +736,10 @@ async function viewSeries(id) {
       <td><strong>${dec ? fmt(r.sc.decimal, 1) : r.sc.ring}</strong>${r.sc.inner ? ' <span class="badge">IZ</span>' : ""}</td><td class="muted small">${r.h.source === "auto" ? "auto" : "manuell"}</td>
       <td style="text-align:right"><button type="button" class="sm" data-rm="${r.i}" aria-label="Treffer ${r.i + 1} entfernen">✕</button></td></tr>`).join("") : `<tr><td class="muted">Noch keine Treffer</td></tr>`;
     const g = groupStats(st.hits);
+    const moa = mm => tr.distance ? ` (${fmt(mm / (tr.distance * 0.290888), 2)} MOA)` : "";
     $("#group").innerHTML = g ? `Trefferlage (MPI): ${fmt(Math.abs(g.mx), 1)} mm ${g.mx >= 0 ? "rechts" : "links"}, ${fmt(Math.abs(g.my), 1)} mm ${g.my >= 0 ? "tief" : "hoch"}` +
-      (st.hits.length > 1 ? `<br>Streukreis (max. Abstand Mitte–Mitte): ${fmt(g.spread, 1)} mm` : "") : "";
+      (st.hits.length > 1 ? `<br>Streukreis (Mitte–Mitte der äußersten Treffer): <strong>${fmt(g.spread, 1)} mm</strong>${moa(g.spread)}<br>Mittlerer Radius: ${fmt(g.mr, 1)} mm${moa(g.mr)}` : "") +
+      (tr.distance ? `<br><span class="small">Distanz ${fmt(tr.distance, 0)} m</span>` : "") : "";
   }
   function changed(calib = false) {
     st.dirty = true; if (calib) st.calibDirty = true;
@@ -704,6 +808,11 @@ async function viewSeries(id) {
     await api(`/api/series/${id}`, {method: "PATCH", json: {[field]: v}}); toast(v === null ? "Automatischer Wert aktiv" : "Gespeichert"); render();
   };
   action($("#mt_save"), () => patchNum("manual_total", $("#mt")));
+  $("#sc_mode").addEventListener("change", async e => {
+    try { const r = await api(`/api/series/${id}`, {method: "PATCH", json: {scoring: e.target.value || null}}); dec = r.scoring === "decimal"; $("#mt").step = dec ? "0.1" : "1"; render(); toast("Wertung geändert"); }
+    catch (err) { if (err.message !== "401") toast(err.message); }
+  });
+  action($("#snotes_save"), async () => { await api(`/api/series/${id}`, {method: "PATCH", json: {notes: strOrNull($("#snotes").value.trim())}}); toast("Notiz gespeichert"); });
   action($("#ms_save"), () => patchNum("manual_shots", $("#ms"), true));
   action($("#sdel"), async () => { if (!confirm("Serie löschen?")) return; st.dirty = false; await api(`/api/series/${id}`, {method: "DELETE"}); location.hash = `#/training/${tr.id}`; });
   if ($("#redetect")) action($("#redetect"), async () => {
@@ -722,7 +831,8 @@ async function viewWeapons() {
       <div class="muted small">${esc([w.manufacturer, w.model].filter(Boolean).join(" ") || "–")}</div>
       <table class="tbl small" style="margin-top:.5rem"><tr><th>Kaliber</th><td>${esc(w.caliber || "–")}</td></tr>
         <tr><th>Munition auf Lager</th><td><strong>${w.ammo_stock.toLocaleString("de-DE")}</strong></td></tr>
-        <tr><th>Trainings</th><td>${w.trainings}${w.last_used ? ` · zuletzt ${fmtDate(w.last_used)}` : ""}</td></tr></table>
+        <tr><th>Trainings</th><td>${w.trainings}${w.last_used ? ` · zuletzt ${fmtDate(w.last_used)}` : ""}</td></tr>
+        <tr><th>Schusszähler</th><td>${w.total_shots.toLocaleString("de-DE")} · seit Reinigung ${w.since_cleaning.toLocaleString("de-DE")} ${careBadge(w)}</td></tr></table>
       ${w.active ? "" : '<span class="badge">ausgemustert</span>'}</a>`).join("")}</div>`
       : `<div class="card muted">Noch keine Waffen angelegt. Waffen dienen als Vorlage beim Erfassen von Trainings und zeigen passende Munition an.</div>`}`;
 }
@@ -739,6 +849,9 @@ async function viewWeapon(id) {
         <tr><th>Standard-Scheibe</th><td>${esc(w.target_name || "–")}</td></tr>
         <tr><th>Standard-Distanz</th><td>${w.default_distance ? fmt(w.default_distance, 0) + " m" : "–"}</td></tr>
         <tr><th>Seriennummer</th><td>${esc(w.serial || "–")}</td></tr>
+        <tr><th>Kaufdatum</th><td>${w.purchase_date ? fmtDate(w.purchase_date) : "–"}</td></tr>
+        <tr><th>Optik / Visierung</th><td>${esc(w.optics || "–")}</td></tr>
+        <tr><th>Zubehör</th><td>${esc(w.accessories || "–")}</td></tr>
         <tr><th>Status</th><td>${w.active ? "aktiv" : "ausgemustert"}</td></tr></table>${w.notes ? `<p class="small">${esc(w.notes)}</p>` : ""}</section>
       <section class="card"><h2>Passende Munition auf Lager</h2>
         ${w.caliber ? (w.matching_ammo.length ? `<table class="tbl">${w.matching_ammo.map(a => `<tr><td><a href="#/ammo/${a.id}">${esc(a.name)}</a><br><span class="muted small">${esc([a.manufacturer, a.caliber, a.bullet].filter(Boolean).join(" · "))}</span></td>
@@ -746,9 +859,27 @@ async function viewWeapon(id) {
           <tr><th>Summe</th><td style="text-align:right"><strong>${w.ammo_stock.toLocaleString("de-DE")}</strong></td></tr></table>`
           : `<p class="muted small">Keine Munition im Kaliber „${esc(w.caliber)}“ angelegt. <a href="#/ammo/new?caliber=${encodeURIComponent(w.caliber)}">Jetzt anlegen</a></p>`)
           : `<p class="muted small">Bitte bei der Waffe ein Kaliber hinterlegen, damit passende Munition angezeigt werden kann.</p>`}</section>
+      <section class="card"><h2>Schusszähler & Reinigung</h2>
+        <div class="kpis"><div class="kpi"><div class="muted small">Gesamtschusszahl</div><div class="v">${w.total_shots.toLocaleString("de-DE")}</div></div>
+          <div class="kpi"><div class="muted small">Seit letzter Reinigung</div><div class="v">${w.since_cleaning.toLocaleString("de-DE")}</div><div class="muted small">${w.last_cleaning ? "am " + fmtDate(w.last_cleaning) : "noch keine Reinigung erfasst"}</div></div></div>
+        ${w.clean_interval ? `<div style="margin-top:.7rem"><div class="hbar" style="grid-template-columns:auto 1fr auto"><span class="small">Intervall</span><span class="track"><span class="fill" style="display:block;width:${Math.min(100, w.since_cleaning / w.clean_interval * 100)}%;background:${w.clean_state === "due" ? "var(--acc)" : w.clean_state === "soon" ? "var(--warn)" : "var(--ok)"}"></span></span><span class="small">${w.since_cleaning} / ${w.clean_interval}</span></div>
+          ${w.clean_state === "due" ? `<p class="small" style="color:var(--acc)">⚠️ Reinigung fällig – Schwellenwert von ${w.clean_interval} Schuss erreicht.</p>` : w.clean_state === "soon" ? `<p class="small" style="color:var(--warn)">Reinigung bald fällig.</p>` : ""}</div>`
+          : `<p class="small muted">Tipp: In den Waffendaten ein Reinigungsintervall (z. B. 500 Schuss) hinterlegen, um einen Hinweis zu erhalten.</p>`}
+        <form id="careF" class="row" style="margin-top:.7rem"><input type="date" id="c_date" value="${new Date().toISOString().slice(0, 10)}" style="width:auto" aria-label="Datum">
+          <select id="c_kind" style="width:auto" aria-label="Art"><option value="cleaning">Reinigung</option><option value="maintenance">Wartung</option></select>
+          <input id="c_note" placeholder="Notiz (optional)" style="flex:1;min-width:140px" aria-label="Notiz"><button type="submit" class="pri">Eintragen</button></form>
+        ${w.care.length ? `<table class="tbl small" style="margin-top:.6rem">${w.care.map(c => `<tr><td>${fmtDate(c.date)}</td><td>${c.kind === "cleaning" ? "Reinigung" : "Wartung"}${c.note ? " – " + esc(c.note) : ""}</td><td class="muted">bei ${c.shots_total.toLocaleString("de-DE")}</td><td style="text-align:right"><button type="button" class="sm" data-care="${c.id}" aria-label="Eintrag löschen">✕</button></td></tr>`).join("")}</table>` : ""}
+      </section>
+      <section class="card"><h2>Trefferbild</h2><p class="small muted">Alle Treffer dieser Waffe übereinandergelegt.</p><a class="btn" href="#/analysis?weapon_id=${id}">Analyse / Heatmap öffnen</a></section>
       <section class="card w-full"><div class="row between"><h2>Leistung mit dieser Waffe</h2><a href="#/results?weapon_id=${id}" class="small">Alle Ergebnisse anzeigen →</a></div>
         ${widgetBody("kpis", d)}<div style="margin-top:.8rem">${lineChart(d.trend.map(p => ({value: p.avg, label: fmtDate(p.date), href: `#/training/${p.id}`})))}</div></section>
     </div>`;
+  $("#careF").addEventListener("submit", async e => {
+    e.preventDefault();
+    try { await api(`/api/weapons/${id}/care`, {method: "POST", json: {date: val("c_date"), kind: val("c_kind"), note: strOrNull(val("c_note"))}}); toast("Eingetragen – Zähler zurückgesetzt"); viewWeapon(id); }
+    catch (err) { if (err.message !== "401") toast(err.message); }
+  });
+  $$("[data-care]").forEach(b => action(b, async () => { if (!confirm("Eintrag löschen?")) return; await api(`/api/weapons/${id}/care/${b.dataset.care}`, {method: "DELETE"}); viewWeapon(id); }));
 }
 
 async function viewWeaponForm(id) {
@@ -766,6 +897,11 @@ async function viewWeaponForm(id) {
     <div><label for="w_target">Standard-Scheibe</label><select id="w_target">${opt("", "– keine –", w.default_target)}${Object.values(TARGETS).map(t => opt(t.key, t.name, w.default_target)).join("")}</select></div>
     <div><label for="w_dist">Standard-Distanz in m</label><input id="w_dist" type="number" step="any" min="1" value="${w.default_distance ?? ""}"></div>
     <div><label for="w_serial">Seriennummer</label><input id="w_serial" value="${esc(w.serial)}"></div>
+    <div><label for="w_buy">Kaufdatum</label><input id="w_buy" type="date" value="${esc(w.purchase_date)}"></div>
+    <div><label for="w_optics">Optik / Visierung</label><input id="w_optics" value="${esc(w.optics)}" placeholder="z. B. Diopter, ZF 3-12x50"></div>
+    <div><label for="w_init">Schusszahl vor Erfassung</label><input id="w_init" type="number" min="0" step="1" value="${w.initial_shots ?? 0}"><p class="small muted">Wird zum Gesamtschusszähler addiert.</p></div>
+    <div><label for="w_clean">Reinigungshinweis alle … Schuss</label><input id="w_clean" type="number" min="1" step="1" value="${w.clean_interval ?? ""}" placeholder="z. B. 500"></div>
+    <div class="full"><label for="w_acc">Zubehör</label><input id="w_acc" value="${esc(w.accessories)}" placeholder="z. B. Riemen, Handstopp, Koffer"></div>
     <div><label class="check" style="margin-top:1.6rem"><input type="checkbox" id="w_active" ${w.active ? "checked" : ""}> aktiv (in Auswahl anzeigen)</label></div>
     <div class="full"><label for="w_notes">Notizen</label><textarea id="w_notes" rows="3">${esc(w.notes)}</textarea></div></div>
   <div class="row" style="margin-top:1rem"><button class="pri" type="submit">Speichern</button><a class="btn" href="${id ? `#/weapon/${id}` : "#/weapons"}">Abbrechen</a>
@@ -775,7 +911,9 @@ async function viewWeaponForm(id) {
     e.preventDefault();
     const body = {name: val("w_name"), category: val("w_cat"), manufacturer: strOrNull(val("w_man")), model: strOrNull(val("w_model")),
       caliber: strOrNull(val("w_cal")), caliber_mm: numOrNull(val("w_calmm")), default_target: strOrNull(val("w_target")),
-      default_distance: numOrNull(val("w_dist")), serial: strOrNull(val("w_serial")), notes: strOrNull(val("w_notes")), active: $("#w_active").checked};
+      default_distance: numOrNull(val("w_dist")), serial: strOrNull(val("w_serial")), notes: strOrNull(val("w_notes")), active: $("#w_active").checked,
+      purchase_date: strOrNull(val("w_buy")), optics: strOrNull(val("w_optics")), accessories: strOrNull(val("w_acc")),
+      initial_shots: parseInt(val("w_init") || "0", 10) || 0, clean_interval: val("w_clean") ? parseInt(val("w_clean"), 10) : null};
     try { const r = await api(id ? `/api/weapons/${id}` : "/api/weapons", {method: id ? "PATCH" : "POST", json: body}); location.hash = `#/weapon/${r.id}`; }
     catch (err) { if (err.message !== "401") toast(err.message); }
   });
@@ -793,7 +931,7 @@ async function viewAmmoList() {
   $view.innerHTML = `<div class="row between"><h1>Munition</h1><a class="btn pri" href="#/ammo/new">+ Munition anlegen</a></div><div id="alist">
     ${list.length ? Object.entries(groups).map(([cal, items]) => `<div class="card"><div class="row between"><h2>${esc(cal)}</h2><span class="muted small">Summe ${items.reduce((s, a) => s + a.stock, 0).toLocaleString("de-DE")}</span></div>
       <div class="tbl-wrap"><table class="tbl"><tr><th>Bezeichnung</th><th>Geschoss</th><th style="text-align:right">Bestand</th><th></th></tr>
-      ${items.map(a => `<tr data-id="${a.id}"><td><a href="#/ammo/${a.id}">${esc(a.name)}</a><br><span class="muted small">${esc(a.manufacturer || "")}</span></td><td class="small">${esc(a.bullet || "–")}</td>
+      ${items.map(a => `<tr data-id="${a.id}"><td><a href="#/ammo/${a.id}">${esc(a.name)}</a><br><span class="muted small">${esc(a.manufacturer || "")}</span></td><td class="small">${esc(a.bullet || "–")}${a.lot ? `<br><span class="muted">Los ${esc(a.lot)}</span>` : ""}</td>
         <td style="text-align:right"><strong>${a.stock.toLocaleString("de-DE")}</strong> ${a.low ? '<span class="badge red">niedrig</span>' : ""}</td>
         <td style="text-align:right;white-space:nowrap"><button type="button" class="sm" data-q="-50" aria-label="50 abbuchen">−50</button> <button type="button" class="sm" data-q="50" aria-label="50 zubuchen">+50</button></td></tr>`).join("")}</table></div></div>`).join("")
       : `<div class="card muted">Noch keine Munition angelegt.</div>`}</div>`;
@@ -814,11 +952,13 @@ async function viewAmmo(id) {
     <div><label for="a_man">Hersteller</label><input id="a_man" value="${esc(a.manufacturer)}"></div>
     <div><label for="a_cal">Kaliber</label><input id="a_cal" list="callist" value="${esc(a.caliber)}"><datalist id="callist">${cals.map(c => `<option value="${esc(c)}">`).join("")}</datalist></div>
     <div><label for="a_bullet">Geschoss / Gewicht</label><input id="a_bullet" value="${esc(a.bullet)}" placeholder="z. B. Diabolo 0,53 g"></div>
+    <div><label for="a_lot">Losnummer</label><input id="a_lot" value="${esc(a.lot)}" placeholder="z. B. 2231-07"></div>
     ${id ? "" : `<div><label for="a_stock">Anfangsbestand</label><input id="a_stock" type="number" min="0" step="1" value="0"></div>`}
-    <div><label for="a_min">Warnen ab Bestand ≤</label><input id="a_min" type="number" min="0" step="1" value="${a.min_stock ?? ""}"></div>
+    <div><label for="a_min">Mindestbestand (Warnung ab ≤)</label><input id="a_min" type="number" min="0" step="1" value="${a.min_stock ?? ""}"></div>
     <div class="full"><label for="a_notes">Notizen</label><textarea id="a_notes" rows="2">${esc(a.notes)}</textarea></div></div>
     <div class="row" style="margin-top:1rem"><button class="pri" type="submit">Speichern</button>${id ? `<button type="button" class="danger" id="adel">Löschen</button>` : `<a class="btn" href="#/ammo">Abbrechen</a>`}</div></form>
   ${id ? `<div><div class="card"><div class="muted small">Lagerbestand</div><div class="stock">${a.stock.toLocaleString("de-DE")} ${a.low ? '<span class="badge red">niedrig</span>' : ""}</div>
+      ${a.low ? `<p class="small" style="color:var(--acc)">⚠️ Mindestbestand von ${a.min_stock} erreicht – Nachkauf einplanen.</p>` : ""}
       <div class="row" style="margin-top:.6rem;flex-wrap:nowrap"><input id="adj" type="number" step="1" placeholder="Anzahl" aria-label="Anzahl"><input id="adjr" placeholder="Grund (optional)" aria-label="Grund"></div>
       <div class="row" style="margin-top:.5rem"><button type="button" class="pri" id="adin">+ Zugang</button><button type="button" id="adout">− Abgang</button></div>
       ${a.weapons.length ? `<p class="small muted" style="margin-top:.8rem">Passend für: ${a.weapons.map(w => `<a href="#/weapon/${w.id}">${esc(w.name)}</a>`).join(", ")}</p>` : ""}</div>
@@ -826,7 +966,7 @@ async function viewAmmo(id) {
       <td style="text-align:right;color:${m.delta < 0 ? "var(--acc)" : "var(--ok)"}">${m.delta > 0 ? "+" : ""}${m.delta}</td></tr>`).join("")}</table>` : `<p class="muted small">Keine Buchungen.</p>`}</div></div>` : ""}</div>`;
   $("#af").addEventListener("submit", async e => {
     e.preventDefault();
-    const body = {name: val("a_name"), manufacturer: strOrNull(val("a_man")), caliber: strOrNull(val("a_cal")), bullet: strOrNull(val("a_bullet")),
+    const body = {name: val("a_name"), manufacturer: strOrNull(val("a_man")), caliber: strOrNull(val("a_cal")), bullet: strOrNull(val("a_bullet")), lot: strOrNull(val("a_lot")),
       min_stock: val("a_min") === "" ? null : parseInt(val("a_min"), 10), notes: strOrNull(val("a_notes"))};
     if (!id) body.stock = parseInt(val("a_stock") || "0", 10) || 0;
     try { const r = await api(id ? `/api/ammo/${id}` : "/api/ammo", {method: id ? "PATCH" : "POST", json: body}); toast("Gespeichert"); location.hash = `#/ammo/${r.id}`; if (id) viewAmmo(id); }
@@ -868,9 +1008,12 @@ async function viewSettings() {
     : `<section class="card"><h2>Sicherheit</h2><p class="small muted">Passwort und MFA werden über deinen Identity Provider (SSO) verwaltet.</p></section>`}
   <section class="card w-full"><h2>API-Tokens (für eigene App / Skripte)</h2>
     <p class="muted small">Token als <code>Authorization: Bearer &lt;token&gt;</code> senden. Dokumentation: <a href="/api/docs" target="_blank" rel="noopener">/api/docs</a></p>
-    <div class="row" style="flex-wrap:nowrap"><input id="tname" placeholder="Name, z. B. Handy-App" maxlength="80" aria-label="Token-Name"><button class="pri" type="button" id="tnew">Erstellen</button></div>
+    <div class="row"><input id="tname" placeholder="Name, z. B. Handy-App" maxlength="80" aria-label="Token-Name" style="flex:1;min-width:160px">
+      <select id="texp" style="width:auto" aria-label="Gültigkeit"><option value="">unbegrenzt gültig</option><option value="30">30 Tage</option><option value="90">90 Tage</option><option value="365" selected>1 Jahr</option></select>
+      <button class="pri" type="button" id="tnew">Erstellen</button></div>
+    <p class="muted small">API-Tokens funktionieren auch bei aktivierter MFA bzw. SSO – ideal für die eigene App. Jederzeit widerrufbar.</p>
     <div id="tout"></div>
-    <ul class="list" style="margin-top:.8rem">${toks.map(k => `<li class="row between" style="padding:.5rem 0"><span>${esc(k.name)}<br><span class="muted small">erstellt ${fmtDate(k.created_at)} · zuletzt genutzt ${k.last_used ? fmtDate(k.last_used) : "nie"}</span></span><button class="danger sm" type="button" data-tdel="${k.id}">Widerrufen</button></li>`).join("") || `<li class="muted small" style="padding:.5rem 0">Keine Tokens</li>`}</ul></section>
+    <ul class="list" style="margin-top:.8rem">${toks.map(k => `<li class="row between" style="padding:.5rem 0"><span>${esc(k.name)}<br><span class="muted small">erstellt ${fmtDate(k.created_at)} · zuletzt genutzt ${k.last_used ? fmtDate(k.last_used) : "nie"} · ${k.expires_at ? "gültig bis " + fmtDate(k.expires_at) : "unbegrenzt"}</span></span><button class="danger sm" type="button" data-tdel="${k.id}">Widerrufen</button></li>`).join("") || `<li class="muted small" style="padding:.5rem 0">Keine Tokens</li>`}</ul></section>
   ${ME.auth_mode !== "none" && ME.source !== "hdr" ? `<section class="card w-full row between"><span>Angemeldet als <strong>${esc(ME.name || ME.username)}</strong></span><button type="button" id="logout">Abmelden</button></section>` : ""}
   </div>`;
   $("#themeSel").addEventListener("change", e => applyTheme(e.target.value));
@@ -885,7 +1028,7 @@ async function viewSettings() {
   if ($("#mfa_rec")) action($("#mfa_rec"), async () => { const r = await api("/api/account/mfa/recovery", {method: "POST", json: {code: val("mfa_code")}}); showRecoveryCodes($("#mfabox"), r.recovery_codes, viewSettings); });
   if ($("#mfa_off")) action($("#mfa_off"), async () => { if (!confirm("MFA wirklich deaktivieren?")) return; await api("/api/account/mfa/disable", {method: "POST", json: {password: $("#mfa_pw").value}}); toast("MFA deaktiviert"); viewSettings(); });
   action($("#tnew"), async () => {
-    const r = await api("/api/tokens", {method: "POST", json: {name: val("tname") || "App"}});
+    const r = await api("/api/tokens", {method: "POST", json: {name: val("tname") || "App", expires_days: val("texp") ? +val("texp") : null}});
     $("#tout").innerHTML = `<p class="small"><strong>Nur jetzt sichtbar – bitte kopieren:</strong></p><code class="tok">${esc(r.token)}</code><button type="button" id="treload" style="margin-top:.5rem">Fertig</button>`;
     $("#treload").addEventListener("click", viewSettings);
   });
@@ -898,7 +1041,8 @@ async function viewUsers() {
   if (!ME.is_admin) { $view.innerHTML = `<div class="card">Nur für Administratoren.</div>`; return; }
   const users = await api("/api/admin/users");
   const srcName = s => ({local: "Lokal", oidc: "SSO", hdr: "Proxy", none: "ohne Login"}[s] || s);
-  $view.innerHTML = `<div class="row between"><h1>Benutzerverwaltung</h1><button type="button" class="pri" id="unew">+ Benutzer anlegen</button></div>
+  $view.innerHTML = `${adminTabs("users")}<div class="row between"><h1>Benutzerverwaltung</h1><button type="button" class="pri" id="unew">+ Benutzer anlegen</button></div>
+  <p class="muted small">Hilfe bei gesperrten Konten: „Bearbeiten“ → neues Passwort setzen, Reset-Mail senden, Sperre aufheben oder MFA zurücksetzen.</p>
   <div id="uform"></div>
   <div class="card tbl-wrap"><table class="tbl"><tr><th>Benutzer</th><th>Anmeldung</th><th>Status</th><th>Letzte Anmeldung</th><th></th></tr>
   ${users.map(u => `<tr data-id="${u.id}"><td><strong>${esc(u.name || u.username)}</strong>${u.id === ME.id ? ' <span class="badge">du</span>' : ""}<br><span class="muted small">${esc([u.username, u.email].filter(Boolean).join(" · "))}</span></td>
@@ -919,6 +1063,8 @@ async function viewUsers() {
         ${isNew || u.has_password ? `<label class="check"><input type="checkbox" id="u_mcp" ${isNew || u.must_change_pw ? "checked" : ""}> Passwortwechsel bei nächster Anmeldung</label>` : ""}</div></div>
       <div class="row" style="margin-top:1rem"><button class="pri" type="submit">Speichern</button><button type="button" id="ucancel">Abbrechen</button>
         ${!isNew && u.mfa_enabled ? `<button type="button" id="umfa">MFA zurücksetzen</button>` : ""}
+        ${!isNew ? `<button type="button" id="uunlock">Sperre aufheben</button>` : ""}
+        ${!isNew && u.has_password && u.email ? `<button type="button" id="ureset">Reset-Mail senden</button>` : ""}
         ${!isNew && !self ? `<button type="button" class="danger" id="udel">Benutzer löschen</button>` : ""}</div></form>`;
     $("#uform").scrollIntoView({behavior: "smooth"});
     $("#ucancel").addEventListener("click", () => $("#uform").innerHTML = "");
@@ -937,6 +1083,8 @@ async function viewUsers() {
         toast("Gespeichert"); viewUsers();
       } catch (err) { if (err.message !== "401") toast(err.message); }
     });
+    if ($("#uunlock")) action($("#uunlock"), async () => { await api(`/api/admin/users/${u.id}/unlock`, {method: "POST"}); toast("Login-Sperre aufgehoben"); });
+    if ($("#ureset")) action($("#ureset"), async () => { await api(`/api/admin/users/${u.id}/send-reset`, {method: "POST"}); toast("E-Mail zum Zurücksetzen gesendet an " + u.email); });
     if ($("#umfa")) action($("#umfa"), async () => { if (!confirm("MFA dieses Benutzers zurücksetzen? Er muss sie danach neu einrichten.")) return; await api(`/api/admin/users/${u.id}/reset-mfa`, {method: "POST"}); toast("MFA zurückgesetzt"); viewUsers(); });
     if ($("#udel")) action($("#udel"), async () => { if (!confirm(`Benutzer „${u.username || u.name}“ inkl. aller Trainings, Waffen und Munition endgültig löschen?`)) return; await api(`/api/admin/users/${u.id}`, {method: "DELETE"}); toast("Benutzer gelöscht"); viewUsers(); });
   };
@@ -944,8 +1092,217 @@ async function viewUsers() {
   $$("[data-edit]").forEach(b => b.addEventListener("click", () => form(users.find(u => u.id === +b.dataset.edit))));
 }
 
+// ============================================================ Offline-Modus (Warteschlange in IndexedDB)
+const API_CACHE = "visiox-api-v1";
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("visiox", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("outbox", {keyPath: "id", autoIncrement: true});
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function obTx(mode, fn) {
+  const db = await idb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction("outbox", mode), req = fn(tx.objectStore("outbox"));
+    tx.oncomplete = () => res(req ? req.result : undefined); tx.onerror = () => rej(tx.error);
+  });
+}
+const outbox = {
+  add: item => obTx("readwrite", st => st.add({...item, created: Date.now()})),
+  all: async () => ((await obTx("readonly", st => st.getAll())) || []).filter(i => !ME || i.uid === ME.id).sort((a, b) => a.id - b.id),
+  del: id => obTx("readwrite", st => st.delete(id)),
+};
+const idMap = () => JSON.parse(localStorage.getItem("vx_idmap") || "{}");
+async function updateOutboxBanner() {
+  const el = $("#obanner"); if (!el || !ME) return;
+  let n = 0; try { n = (await outbox.all()).length; } catch {}
+  el.hidden = !n && navigator.onLine;
+  el.innerHTML = !navigator.onLine ? `📴 Offline – Eingaben werden lokal gespeichert${n ? ` (${n} wartend)` : ""}.`
+    : `⏳ ${n} Eintrag/Einträge warten auf Synchronisierung. <button type="button" class="sm" id="obsync">Jetzt synchronisieren</button>`;
+  $("#obsync")?.addEventListener("click", syncOutbox);
+}
+let syncing = false;
+async function syncOutbox() {
+  if (syncing || !ME || !navigator.onLine) return updateOutboxBanner();
+  syncing = true; let done = 0;
+  try {
+    const map = idMap();
+    for (const it of await outbox.all()) {
+      try {
+        if (it.type === "training") {
+          const r = await api("/api/trainings", {method: "POST", json: it.body});
+          map[it.localId] = r.id; localStorage.setItem("vx_idmap", JSON.stringify(map));
+        } else {
+          const tid = String(it.trainingId).startsWith("L") ? map[it.trainingId] : it.trainingId;
+          if (!tid) continue;
+          const fd = new FormData();
+          if (it.blob) fd.append("image", it.blob, "scheibe.jpg");
+          if (it.manual_total != null) fd.append("manual_total", it.manual_total);
+          if (it.manual_shots != null) fd.append("manual_shots", it.manual_shots);
+          if (it.notes) fd.append("notes", it.notes);
+          await api(`/api/trainings/${tid}/series`, {method: "POST", body: fd});
+        }
+        await outbox.del(it.id); done++;
+      } catch (e) {
+        if (isOfflineErr(e) || e.message === "401") break;
+        toast("Synchronisierung: " + e.message);
+        if (/nicht gefunden|ungültig/i.test(e.message)) await outbox.del(it.id);
+      }
+    }
+  } finally { syncing = false; }
+  if (done) {
+    toast(`${done} Offline-Eintrag/Einträge synchronisiert`);
+    const m = location.hash.match(/^#\/offline\/(L\d+)/);
+    if (m && idMap()[m[1]]) location.hash = `#/training/${idMap()[m[1]]}`; else route();
+  }
+  updateOutboxBanner();
+}
+window.addEventListener("online", () => { updateOutboxBanner(); syncOutbox(); });
+window.addEventListener("offline", updateOutboxBanner);
+setInterval(() => { if (navigator.onLine) syncOutbox(); }, 60000);
+
+function manualPrompt() {
+  const t = prompt("Ringe dieses Durchgangs (z. B. 96 oder 98,4):"); if (t === null) return null;
+  const sh = prompt("Anzahl Schuss:", "10"); if (sh === null) return null;
+  const total = numOrNull(t), shots = parseInt(sh, 10);
+  if (total == null || !(shots >= 0)) { toast("Ungültige Eingabe"); return null; }
+  return {manual_total: total, manual_shots: shots};
+}
+
+async function viewOfflineTraining(localId) {
+  if (idMap()[localId]) { location.hash = `#/training/${idMap()[localId]}`; return; }
+  const items = await outbox.all();
+  const t = items.find(i => i.type === "training" && i.localId === localId);
+  if (!t) { $view.innerHTML = `<div class="card">Offline-Eintrag nicht gefunden (evtl. bereits synchronisiert). <a href="#/results">Zu den Ergebnissen</a></div>`; return; }
+  const ser = items.filter(i => i.type === "series" && i.trainingId === localId);
+  const b = t.body;
+  $view.innerHTML = `<h1>${fmtDate(b.date)} · ${esc(EVENT_TYPES[b.event_type] || "Training")} <span class="badge warn">offline</span></h1>
+    <div class="card"><p>Dieses Training ist lokal auf dem Gerät gespeichert und wird automatisch hochgeladen und ausgewertet, sobald wieder eine Verbindung besteht.</p>
+      <p class="small muted">${esc([b.event_name, TARGETS[b.target_type]?.name, b.distance ? fmt(b.distance, 0) + " m" : "", b.location].filter(Boolean).join(" · "))}</p></div>
+    <div class="card"><h2>Durchgänge (${ser.length})</h2>
+      <ul class="list">${ser.map((x, i) => `<li style="padding:.5rem 0">Durchgang ${i + 1}: ${x.blob ? "📷 Foto (Auswertung folgt)" : `${fmt(x.manual_total, 1)} Ringe · ${x.manual_shots} Schuss`}</li>`).join("") || `<li class="muted small" style="padding:.5rem 0">Noch keine Durchgänge</li>`}</ul>
+      <div class="row" style="margin-top:.6rem">
+        <label class="btn pri" style="margin:0">📷 Foto aufnehmen<input id="ocam" type="file" accept="image/*" capture="environment" hidden></label>
+        <label class="btn" style="margin:0">🖼️ Bild(er) wählen<input id="opick" type="file" accept="image/*" multiple hidden></label>
+        <button type="button" id="oman">✏️ Ergebnis eintragen</button><button type="button" id="osync">Jetzt synchronisieren</button></div></div>`;
+  const addFiles = async files => { for (const f of files) await outbox.add({type: "series", trainingId: localId, blob: await shrinkImage(f), uid: ME.id}); toast("Lokal gespeichert"); updateOutboxBanner(); viewOfflineTraining(localId); };
+  for (const el of ["ocam", "opick"]) $("#" + el).addEventListener("change", e => e.target.files.length && addFiles([...e.target.files]));
+  $("#oman").addEventListener("click", async () => { const m = manualPrompt(); if (!m) return; await outbox.add({type: "series", trainingId: localId, ...m, uid: ME.id}); viewOfflineTraining(localId); updateOutboxBanner(); });
+  $("#osync").addEventListener("click", syncOutbox);
+}
+
+// ============================================================ Analyse: Ghost-Target / Heatmap
+function dirText(mx, my, t) {
+  const tol = t.step_d * 0.08, parts = [];
+  if (Math.abs(my) > tol) parts.push(`${fmt(Math.abs(my), 1)} mm ${my > 0 ? "tief" : "hoch"}`);
+  if (Math.abs(mx) > tol) parts.push(`${fmt(Math.abs(mx), 1)} mm ${mx > 0 ? "rechts" : "links"}`);
+  return parts.length ? parts.join(", ") : "zentriert";
+}
+async function viewAnalysis() {
+  const q = hashQuery();
+  const filters = Object.fromEntries(["days", "weapon_id", "category", "distance", "ammo_id", "target_type", "event_type"].map(k => [k, q.get(k) || ""]));
+  const d = await api("/api/analysis" + qs(filters));
+  const opts = JSON.parse(localStorage.getItem("vx_an_opts") || '{"heat":true,"dots":true,"mpis":false}');
+  $view.innerHTML = `<h1>Analyse – Ghost-Target & Heatmap</h1>
+    <div class="card" id="afilter"></div>
+    <div class="editor"><div class="card" id="ghost"></div>
+      <div><div class="card" id="astats"></div>
+        <div class="card"><h2>Anzeige</h2>
+          <label class="check"><input type="checkbox" id="o_heat" ${opts.heat ? "checked" : ""}> Heatmap</label>
+          <label class="check"><input type="checkbox" id="o_dots" ${opts.dots ? "checked" : ""}> Einzeltreffer</label>
+          <label class="check"><input type="checkbox" id="o_mpis" ${opts.mpis ? "checked" : ""}> Trefferlage je Training</label></div></div></div>
+    <div class="card"><h2>Trefferlage & Streuung je Training</h2><div id="aper"></div></div>`;
+  await filterBar($("#afilter"), filters, f => { location.hash = "#/analysis" + qs(f); });
+  const t = TARGETS[d.target_type];
+  if (!t || !d.hits.length) {
+    $("#ghost").innerHTML = `<p class="muted">Keine digitalisierten Treffer für diese Auswahl. Filter anpassen oder Scheibe wählen.</p>`;
+    $("#astats").innerHTML = ""; $("#aper").innerHTML = ""; return;
+  }
+  const cal = t.caliber;
+  const draw = () => {
+    const vb = t.ring1_d / 2 * 1.08, g = d.group;
+    const heat = opts.heat ? d.hits.map(h => `<circle cx="${h.x}" cy="${h.y}" r="${cal * 1.8}" fill="url(#hg)"/>`).join("") : "";
+    const dots = opts.dots ? d.hits.map(h => `<circle cx="${h.x}" cy="${h.y}" r="${cal * 0.16}" fill="#ffd166" stroke="#000" stroke-width="${cal * 0.04}"><title>${fmtDate(h.date)}</title></circle>`).join("") : "";
+    const mpis = opts.mpis ? d.per_training.map(p => `<a href="#/training/${p.id}"><circle cx="${p.mpi_x}" cy="${p.mpi_y}" r="${cal * 0.3}" fill="#4dabf7" stroke="#fff" stroke-width="${cal * 0.05}"><title>${fmtDate(p.date)}: ${p.n} Treffer</title></circle></a>`).join("") : "";
+    const c = cal;
+    $("#ghost").innerHTML = `<svg viewBox="${-vb} ${-vb} ${2 * vb} ${2 * vb}" font-family="Arial,sans-serif" role="img" aria-label="Ghost-Target" style="width:100%;height:auto;border-radius:8px">
+      <defs><radialGradient id="hg"><stop offset="0" stop-color="#ff1f3d" stop-opacity="${Math.max(0.08, Math.min(0.5, 6 / d.hits.length))}"/><stop offset="1" stop-color="#ff1f3d" stop-opacity="0"/></radialGradient></defs>
+      <rect x="${-vb}" y="${-vb}" width="${2 * vb}" height="${2 * vb}" fill="#f4f1ea"/>${ringsSVG(t)}${heat}${dots}${mpis}
+      <circle cx="${g.mpi_x}" cy="${g.mpi_y}" r="${g.mean_radius}" fill="none" stroke="#2a9d8f" stroke-width="${c * 0.1}" stroke-dasharray="${c * 0.4} ${c * 0.3}"/>
+      <g stroke="#2a9d8f" stroke-width="${c * 0.2}"><line x1="${g.mpi_x - c}" y1="${g.mpi_y}" x2="${g.mpi_x + c}" y2="${g.mpi_y}"/><line x1="${g.mpi_x}" y1="${g.mpi_y - c}" x2="${g.mpi_x}" y2="${g.mpi_y + c}"/></g></svg>`;
+  };
+  const g = d.group;
+  $("#astats").innerHTML = `<h2>${esc(t.name)}</h2><table class="tbl">
+    <tr><th>Trainings</th><td>${d.trainings}</td></tr><tr><th>Treffer</th><td>${d.hits.length}</td></tr>
+    <tr><th>Mittlere Trefferlage</th><td><strong>${dirText(g.mpi_x, g.mpi_y, t)}</strong></td></tr>
+    <tr><th>Mittlerer Radius</th><td>${fmt(g.mean_radius, 1)} mm${d.mean_radius_moa ? ` (${fmt(d.mean_radius_moa, 2)} MOA)` : ""}</td></tr>
+    <tr><th>Max. Streuung</th><td>${fmt(g.spread, 1)} mm</td></tr></table>
+    <p class="small muted">Türkises Kreuz = mittlere Trefferlage aller Schüsse, gestrichelter Kreis = mittlerer Radius.${Math.hypot(g.mpi_x, g.mpi_y) > t.step_d * 0.3 ? " Die Lage weicht deutlich von der Mitte ab – Visierung oder Abzugsverhalten prüfen." : ""}</p>`;
+  $("#aper").innerHTML = d.per_training.length ? `<div class="tbl-wrap"><table class="tbl"><tr><th>Datum</th><th>Treffer</th><th>Trefferlage</th><th>Streukreis</th><th>Mittl. Radius</th></tr>
+    ${d.per_training.slice().reverse().map(p => `<tr><td><a href="#/training/${p.id}">${fmtDate(p.date)}</a></td><td>${p.n}</td><td>${dirText(p.mpi_x, p.mpi_y, t)}</td><td>${fmt(p.spread, 1)} mm</td><td>${fmt(p.mean_radius, 1)} mm</td></tr>`).join("")}</table></div>`
+    + `<div style="margin-top:.8rem">${lineChart(d.per_training.map(p => ({value: p.mean_radius, label: fmtDate(p.date), href: `#/training/${p.id}`})), {label: "Mittlerer Radius", h: 180})}<p class="muted small">Verlauf mittlerer Radius (mm) – kleiner ist besser.</p></div>` : "";
+  for (const k of ["heat", "dots", "mpis"]) $("#o_" + k).addEventListener("change", e => { opts[k] = e.target.checked; localStorage.setItem("vx_an_opts", JSON.stringify(opts)); draw(); });
+  draw();
+}
+
+// ============================================================ Admin: System (E-Mail, Backup)
+function adminTabs(active) {
+  return `<div class="tabs"><a class="btn ${active === "users" ? "pri" : ""}" href="#/admin/users">Benutzer</a><a class="btn ${active === "system" ? "pri" : ""}" href="#/admin/system">E-Mail & Backup</a></div>`;
+}
+const fmtBytes = b => b > 1e9 ? fmt(b / 1e9, 2) + " GB" : b > 1e6 ? fmt(b / 1e6, 1) + " MB" : fmt(b / 1e3, 0) + " KB";
+async function viewSystem() {
+  if (!ME.is_admin) { $view.innerHTML = `<div class="card">Nur für Administratoren.</div>`; return; }
+  const [m, sys] = await Promise.all([api("/api/admin/mail"), api("/api/admin/system")]);
+  const opt = (v, l, cur) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`;
+  $view.innerHTML = `${adminTabs("system")}<h1>E-Mail & Backup</h1><div class="dash">
+  <section class="card"><h2>E-Mail-Versand (SMTP)</h2><p class="muted small">Wird für „Passwort vergessen“ und Reset-Mails durch Admins verwendet.</p>
+    <form id="mf" class="form">
+      <div><label for="m_host">SMTP-Server</label><input id="m_host" value="${esc(m.smtp_host)}" placeholder="smtp.office365.com"></div>
+      <div><label for="m_port">Port</label><input id="m_port" type="number" min="1" max="65535" value="${m.smtp_port || 587}"></div>
+      <div><label for="m_sec">Verschlüsselung</label><select id="m_sec">${opt("starttls", "STARTTLS (meist Port 587)", m.smtp_security)}${opt("ssl", "SSL/TLS (meist Port 465)", m.smtp_security)}${opt("none", "keine (nur intern!)", m.smtp_security)}</select></div>
+      <div><label for="m_user">Benutzername</label><input id="m_user" value="${esc(m.smtp_user)}" autocomplete="off"></div>
+      <div><label for="m_pw">Passwort</label><input id="m_pw" type="password" autocomplete="new-password" placeholder="${m.has_password ? "•••••• (gespeichert – leer lassen = unverändert)" : ""}"></div>
+      <div><label for="m_from">Absender-Adresse</label><input id="m_from" type="email" value="${esc(m.smtp_from)}" placeholder="visiox@example.de"></div>
+      <div><label for="m_name">Absender-Name</label><input id="m_name" value="${esc(m.smtp_from_name)}" placeholder="VisioX"></div>
+      <div class="full row"><button type="submit" class="pri">Speichern</button>${m.has_password ? `<label class="check small"><input type="checkbox" id="m_clear"> gespeichertes Passwort löschen</label>` : ""}</div></form>
+    <div class="row" style="margin-top:1rem;border-top:1px solid var(--bd);padding-top:1rem"><input id="m_to" type="email" placeholder="Empfänger für Test-Mail" value="${esc(ME.email)}" style="flex:1;min-width:180px" aria-label="Empfänger">
+      <button type="button" id="m_test">Test-Mail senden</button></div></section>
+  <section class="card"><h2>Backup & Wiederherstellung</h2>
+    <table class="tbl small"><tr><th>Version</th><td>${esc(sys.version)}</td></tr><tr><th>Datenbank</th><td>${fmtBytes(sys.db_size)}</td></tr>
+      <tr><th>Scheibenbilder</th><td>${sys.images} (${fmtBytes(sys.images_size)})</td></tr><tr><th>Benutzer / Trainings</th><td>${sys.users} / ${sys.trainings}</td></tr></table>
+    <p class="small muted">Das Backup enthält die komplette Datenbank (alle Benutzer, Ergebnisse, Waffen, Munition, Einstellungen) und alle hochgeladenen Bilder als ZIP.</p>
+    <a class="btn pri" href="/api/admin/backup" download>⬇️ Backup herunterladen</a>
+    <div style="margin-top:1.2rem;border-top:1px solid var(--bd);padding-top:1rem"><h2>Wiederherstellen</h2>
+      <p class="small" style="color:var(--acc)">Achtung: Ersetzt <strong>alle</strong> aktuellen Daten und Bilder durch den Stand des Backups. Vorher ein aktuelles Backup herunterladen!</p>
+      <input type="file" id="r_file" accept=".zip,application/zip" aria-label="Backup-Datei"><button type="button" class="danger" id="r_go" style="margin-top:.6rem">Backup wiederherstellen</button>
+      <p class="small muted" id="r_stat"></p></div></section></div>`;
+  $("#mf").addEventListener("submit", async e => {
+    e.preventDefault();
+    const body = {smtp_host: strOrNull(val("m_host")), smtp_port: parseInt(val("m_port"), 10) || 587, smtp_security: val("m_sec"),
+      smtp_user: strOrNull(val("m_user")), smtp_from: strOrNull(val("m_from")), smtp_from_name: strOrNull(val("m_name"))};
+    if ($("#m_pw").value) body.smtp_password = $("#m_pw").value;
+    if ($("#m_clear")?.checked) body.smtp_password = "";
+    try { await api("/api/admin/mail", {method: "PUT", json: body}); toast("E-Mail-Einstellungen gespeichert"); viewSystem(); }
+    catch (err) { if (err.message !== "401") toast(err.message); }
+  });
+  action($("#m_test"), async () => { await api("/api/admin/mail/test", {method: "POST", json: {to: val("m_to")}}); toast("Test-Mail gesendet an " + val("m_to")); });
+  action($("#r_go"), async () => {
+    const f = $("#r_file").files[0];
+    if (!f) return toast("Bitte eine Backup-Datei (ZIP) auswählen");
+    if (!confirm("Wirklich ALLE aktuellen Daten durch das Backup ersetzen?")) return;
+    $("#r_stat").textContent = "Stelle wieder her …";
+    const fd = new FormData(); fd.append("file", f);
+    const r = await api("/api/admin/restore", {method: "POST", body: fd});
+    $("#r_stat").textContent = `Wiederhergestellt: Backup vom ${r.backup_created}, ${r.images} Bilder.`;
+    try { await caches.delete(API_CACHE); } catch {}
+    toast("Backup wiederhergestellt – bitte ggf. neu anmelden"); setTimeout(() => location.reload(), 1500);
+  });
+}
+
 // ============================================================ Start
 async function boot() {
+  if (location.hash.startsWith("#/reset")) { return showReset(hashQuery().get("token") || ""); }
   try {
     if (!Object.keys(TARGETS).length) (await fetch("/api/targets").then(r => r.json())).forEach(t => TARGETS[t.key] = t);
     ME = await api("/api/me");
@@ -953,6 +1310,7 @@ async function boot() {
   if (ME.must_change_pw) return showForcedPassword();
   if (ME.mfa_setup_required) return showForcedMfa();
   route();
+  updateOutboxBanner(); syncOutbox();
 }
 boot();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

@@ -8,12 +8,13 @@ import time
 import urllib.parse
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from .config import settings
 from .db import get_db
+from .mailer import html_mail, mail_config, mail_configured, send_mail
 from .security import hash_code, throttle, verify_password, verify_totp, hash_password, password_problem
 
 router = APIRouter()
@@ -66,10 +67,12 @@ def start_session(request: Request, db, user: dict):
 def current_user(request: Request, db: sqlite3.Connection = Depends(get_db)) -> dict:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
-        row = db.execute("SELECT u.*, t.id AS token_id FROM api_tokens t JOIN users u ON u.id=t.user_id "
+        row = db.execute("SELECT u.*, t.id AS token_id, t.expires_at FROM api_tokens t JOIN users u ON u.id=t.user_id "
                          "WHERE t.token_hash=?", (hash_token(auth[7:].strip()),)).fetchone()
         if not row or not row["active"]:
             raise HTTPException(401, "Ungültiges API-Token")
+        if row["expires_at"] and row["expires_at"] < time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()):
+            raise HTTPException(401, "API-Token abgelaufen")
         db.execute("UPDATE api_tokens SET last_used=CURRENT_TIMESTAMP WHERE id=?", (row["token_id"],))
         return dict(row)
     if settings.AUTH_MODE == "none":
@@ -125,7 +128,8 @@ def auth_status(db=Depends(get_db)):
     return {"mode": settings.AUTH_MODE, "local": settings.AUTH_MODE == "app" and settings.LOCAL_LOGIN,
             "oidc": settings.OIDC_ENABLED, "oidc_button": settings.OIDC_BUTTON,
             "setup_required": settings.AUTH_MODE == "app" and settings.LOCAL_LOGIN and _no_admin(db),
-            "require_mfa": settings.REQUIRE_MFA}
+            "require_mfa": settings.REQUIRE_MFA,
+            "forgot": settings.AUTH_MODE == "app" and settings.LOCAL_LOGIN and mail_configured(db)}
 
 
 @router.post("/api/auth/setup")
@@ -152,7 +156,7 @@ def login_local(body: LoginIn, request: Request, db=Depends(get_db)):
         raise HTTPException(400, "Lokale Anmeldung ist deaktiviert")
     ip = request.client.host if request.client else "?"
     keys = ("u:" + body.username.lower(), "ip:" + ip)
-    if any(throttle.blocked(k) for k in keys):
+    if throttle.blocked(keys[0]) or throttle.blocked(keys[1], 20):  # 5 pro Konto, 20 pro IP-Adresse
         raise HTTPException(429, "Zu viele Fehlversuche – bitte in einigen Minuten erneut versuchen")
     row = db.execute("SELECT * FROM users WHERE username=? COLLATE NOCASE", (body.username.strip(),)).fetchone()
     if not verify_password(body.password, row["password_hash"] if row else None) or not row["active"]:
@@ -299,3 +303,95 @@ def logout(request: Request):
         except httpx.HTTPError:
             pass
     return RedirectResponse("/")
+
+
+# ------------------------------------------------------------------ Passwort vergessen
+RESET_MINUTES = 60
+
+
+class ForgotIn(BaseModel):
+    login: str = Field(min_length=1, max_length=200)
+
+
+class ResetIn(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+    password: str = Field(max_length=200)
+
+
+def create_reset_mail(db, user: dict) -> tuple:
+    """Erzeugt ein Einmal-Token und liefert (Mail-Konfiguration, Empfänger, Betreff, Text, HTML)."""
+    token = secrets.token_urlsafe(32)
+    db.execute("UPDATE reset_tokens SET used=1 WHERE user_id=? AND used=0", (user["id"],))
+    db.execute("INSERT INTO reset_tokens(user_id, token_hash, expires_at) VALUES(?,?,?)",
+               (user["id"], hash_token(token), time.time() + RESET_MINUTES * 60))
+    link = f"{settings.BASE_URL}/#/reset?token={token}"
+    name = user["name"] or user["username"]
+    text = (f"Hallo {name},\n\nfür dein VisioX-Konto ({user['username']}) wurde das Zurücksetzen des Passworts angefordert.\n\n"
+            f"Neues Passwort festlegen: {link}\n\nDer Link ist {RESET_MINUTES} Minuten gültig und kann nur einmal verwendet werden.\n"
+            "Falls du das nicht angefordert hast, kannst du diese E-Mail ignorieren.\n\nMade by Behle-Tech")
+    html = html_mail("Passwort zurücksetzen",
+                     f"<p>Hallo {name},</p><p>für dein VisioX-Konto <strong>{user['username']}</strong> wurde das Zurücksetzen "
+                     f"des Passworts angefordert.</p><p style='margin:24px 0'><a href='{link}' style='background:#1d3557;color:#fff;"
+                     f"padding:12px 20px;border-radius:8px;text-decoration:none'>Neues Passwort festlegen</a></p>"
+                     f"<p style='font-size:13px;color:#667085'>Der Link ist {RESET_MINUTES} Minuten gültig und nur einmal verwendbar. "
+                     "Falls du das nicht angefordert hast, ignoriere diese E-Mail einfach.</p>")
+    return mail_config(db), user["email"], "VisioX – Passwort zurücksetzen", text, html
+
+
+def _send_reset(cfg, to, subject, text, html):
+    try:
+        send_mail(cfg, to, subject, text, html)
+    except Exception as e:  # Fehler nur protokollieren – keine Rückmeldung an anonyme Anfragen
+        print(f"[VisioX] Reset-Mail an {to} fehlgeschlagen: {e}", flush=True)
+
+
+@router.post("/api/auth/forgot")
+def forgot(body: ForgotIn, request: Request, bg: BackgroundTasks, db=Depends(get_db)):
+    """Sendet einen Link zum Zurücksetzen. Antwortet immer gleich, damit keine Konten erraten werden können."""
+    if settings.AUTH_MODE != "app" or not settings.LOCAL_LOGIN or not mail_configured(db):
+        raise HTTPException(400, "Passwort-Zurücksetzen per E-Mail ist nicht eingerichtet")
+    ip = request.client.host if request.client else "?"
+    key_ip, key_u = "forgot-ip:" + ip, "forgot-u:" + body.login.strip().lower()
+    if throttle.blocked(key_ip) or throttle.blocked(key_u):
+        raise HTTPException(429, "Zu viele Anfragen – bitte später erneut versuchen")
+    throttle.fail(key_ip)
+    throttle.fail(key_u)
+    login = body.login.strip()
+    row = db.execute("SELECT * FROM users WHERE (username=? COLLATE NOCASE OR lower(email)=lower(?)) "
+                     "AND password_hash IS NOT NULL AND active=1 AND email IS NOT NULL AND email<>'' LIMIT 1",
+                     (login, login)).fetchone()
+    if row:
+        bg.add_task(_send_reset, *create_reset_mail(db, dict(row)))
+    return {"ok": True, "message": "Falls ein passendes Konto mit E-Mail-Adresse existiert, wurde eine E-Mail versendet."}
+
+
+def _reset_row(db, token: str):
+    r = db.execute("SELECT * FROM reset_tokens WHERE token_hash=?", (hash_token(token),)).fetchone()
+    if not r or r["used"] or r["expires_at"] < time.time():
+        return None
+    return r
+
+
+@router.get("/api/auth/reset/check")
+def reset_check(token: str, db=Depends(get_db)):
+    r = _reset_row(db, token)
+    if not r:
+        raise HTTPException(400, "Der Link ist ungültig oder abgelaufen")
+    u = db.execute("SELECT username FROM users WHERE id=?", (r["user_id"],)).fetchone()
+    return {"ok": True, "username": u["username"] if u else None}
+
+
+@router.post("/api/auth/reset")
+def reset_password(body: ResetIn, db=Depends(get_db)):
+    r = _reset_row(db, body.token)
+    if not r:
+        raise HTTPException(400, "Der Link ist ungültig oder abgelaufen")
+    if p := password_problem(body.password):
+        raise HTTPException(400, p)
+    db.execute("UPDATE reset_tokens SET used=1 WHERE id=?", (r["id"],))
+    db.execute("UPDATE users SET password_hash=?, must_change_pw=0, session_epoch=session_epoch+1 WHERE id=?",
+               (hash_password(body.password), r["user_id"]))
+    u = db.execute("SELECT username FROM users WHERE id=?", (r["user_id"],)).fetchone()
+    if u and u["username"]:
+        throttle.reset("u:" + u["username"].lower())  # Sperre nach Fehlversuchen aufheben
+    return {"ok": True}

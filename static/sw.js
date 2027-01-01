@@ -1,14 +1,27 @@
-const CACHE = "visiox-shell-v2";
-const SHELL = ["/", "/index.html", "/app.js", "/style.css", "/icon.svg", "/manifest.webmanifest"];
-self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
+/* VisioX Service Worker: App-Shell offline verfügbar, API-Daten network-first mit Fallback auf den letzten Stand */
+const SHELL_CACHE = "visiox-shell-v3";
+const API_CACHE = "visiox-api-v1";
+const SHELL = ["/", "/index.html", "/app.js", "/style.css", "/icon.svg", "/icon-192.png", "/manifest.webmanifest"];
+const NO_CACHE = ["/api/auth", "/api/admin", "/api/export", "/api/tokens"];
+
+self.addEventListener("install", e => { e.waitUntil(caches.open(SHELL_CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => ![SHELL_CACHE, API_CACHE].includes(k)).map(k => caches.delete(k)))));
   self.clients.claim();
 });
 self.addEventListener("fetch", e => {
-  const u = new URL(e.request.url);
-  if (e.request.method !== "GET" || u.pathname.startsWith("/api") || u.pathname.startsWith("/auth")) return;
-  e.respondWith(fetch(e.request).then(r => {
-    const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r;
-  }).catch(() => caches.match(e.request)));
+  const req = e.request, u = new URL(req.url);
+  if (req.method !== "GET" || u.origin !== location.origin || u.pathname.startsWith("/auth")) return;
+  if (u.pathname.startsWith("/api/")) {
+    if (NO_CACHE.some(p => u.pathname.startsWith(p))) return;
+    e.respondWith(fetch(req).then(r => {
+      if (r.ok) { const copy = r.clone(); caches.open(API_CACHE).then(c => c.put(req, copy)); }
+      return r;
+    }).catch(() => caches.open(API_CACHE).then(c => c.match(req)).then(r => r || Response.error())));
+    return;
+  }
+  e.respondWith(fetch(req).then(r => {
+    if (r.ok) { const copy = r.clone(); caches.open(SHELL_CACHE).then(c => c.put(req, copy)); }
+    return r;
+  }).catch(() => caches.match(req).then(r => r || caches.match("/index.html"))));
 });

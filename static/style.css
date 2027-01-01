@@ -80,3 +80,7 @@ code.tok{word-break:break-all;display:block;padding:.6rem;background:var(--soft)
 .qr svg{width:100%;height:auto;display:block}
 .codes{display:grid;grid-template-columns:repeat(2,1fr);gap:.3rem;font-family:ui-monospace,monospace;background:var(--soft);padding:.7rem;border-radius:8px}
 .stock{font-size:1.9rem;font-weight:800}
+.obanner{background:var(--warn);color:#111;padding:.5rem 1rem;text-align:center;font-size:.9rem}
+.obanner button{margin-left:.5rem;background:#fff;color:#111}
+details.card summary{cursor:pointer}
+details.card[open] summary{margin-bottom:.6rem}

@@ -57,4 +57,15 @@ def group_stats(hits: list[tuple[float, float]]) -> dict | None:
     for i in range(n):
         for j in range(i + 1, n):
             spread = max(spread, math.hypot(hits[i][0] - hits[j][0], hits[i][1] - hits[j][1]))
-    return {"mpi_x": round(mx, 2), "mpi_y": round(my, 2), "spread": round(spread, 2)}
+    mean_r = sum(math.hypot(h[0] - mx, h[1] - my) for h in hits) / n
+    return {"mpi_x": round(mx, 2), "mpi_y": round(my, 2), "spread": round(spread, 2), "mean_radius": round(mean_r, 2)}
+
+
+def moa(mm: float | None, distance_m: float | None) -> float | None:
+    """Winkelminuten: 1 MOA entspricht 29,089 mm auf 100 m."""
+    if not mm or not distance_m:
+        return None
+    return round(mm / (distance_m * 0.290888), 2)
+
+
+EVENT_TYPES = {"training": "Training", "club": "Vereinsabend", "competition": "Wettkampf"}

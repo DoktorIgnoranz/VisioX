@@ -103,12 +103,17 @@ class Throttle:
         self._fails: dict[str, list[float]] = {}
         self._lock = threading.Lock()
 
-    def blocked(self, key: str) -> bool:
+    def blocked(self, key: str, max_fails: int | None = None) -> bool:
         with self._lock:
             now = time.time()
             lst = [t for t in self._fails.get(key, []) if now - t < self.window]
             self._fails[key] = lst
-            return len(lst) >= self.max_fails
+            return len(lst) >= (max_fails or self.max_fails)
+
+    def reset_prefix(self, prefix: str):
+        with self._lock:
+            for k in [k for k in self._fails if k.startswith(prefix)]:
+                self._fails.pop(k, None)
 
     def fail(self, key: str):
         with self._lock:

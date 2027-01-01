@@ -31,6 +31,15 @@ CREATE TABLE IF NOT EXISTS ammo(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name TEXT NOT NULL, manufacturer TEXT, caliber TEXT, bullet TEXT, stock INTEGER NOT NULL DEFAULT 0,
   min_stock INTEGER, notes TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS weapon_care(
+  id INTEGER PRIMARY KEY, weapon_id INTEGER NOT NULL REFERENCES weapons(id) ON DELETE CASCADE,
+  date TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'cleaning', shots_total INTEGER NOT NULL DEFAULT 0, note TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS reset_tokens(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT UNIQUE NOT NULL, expires_at REAL NOT NULL, used INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS ammo_moves(
   id INTEGER PRIMARY KEY, ammo_id INTEGER NOT NULL REFERENCES ammo(id) ON DELETE CASCADE,
   delta INTEGER NOT NULL, reason TEXT, training_id INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
@@ -47,8 +56,14 @@ MIGRATIONS = {
     },
     "trainings": {
         "weapon_id": "INTEGER", "ammo_id": "INTEGER", "distance": "REAL", "category": "TEXT",
-        "ammo_booked": "INTEGER NOT NULL DEFAULT 0",
+        "ammo_booked": "INTEGER NOT NULL DEFAULT 0", "event_type": "TEXT NOT NULL DEFAULT 'training'",
+        "event_name": "TEXT", "ammo_auto": "INTEGER NOT NULL DEFAULT 1",
     },
+    "series": {"scoring": "TEXT"},
+    "weapons": {"purchase_date": "TEXT", "optics": "TEXT", "accessories": "TEXT",
+                "initial_shots": "INTEGER NOT NULL DEFAULT 0", "clean_interval": "INTEGER"},
+    "ammo": {"lot": "TEXT"},
+    "api_tokens": {"expires_at": "TEXT"},
 }
 
 INDEXES = """
@@ -60,6 +75,7 @@ CREATE INDEX IF NOT EXISTS ix_hits_series ON hits(series_id);
 CREATE INDEX IF NOT EXISTS ix_weapons_user ON weapons(user_id);
 CREATE INDEX IF NOT EXISTS ix_ammo_user ON ammo(user_id);
 CREATE INDEX IF NOT EXISTS ix_ammo_moves ON ammo_moves(ammo_id);
+CREATE INDEX IF NOT EXISTS ix_weapon_care ON weapon_care(weapon_id);
 """
 
 
@@ -82,6 +98,9 @@ def init_db():
         for col, typ in cols.items():
             if col not in have:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+                if (table, col) == ("trainings", "ammo_auto"):
+                    # bestehende Einträge: nur automatisch weiterführen, wenn bereits manuell abgebucht wurde
+                    con.execute("UPDATE trainings SET ammo_auto = CASE WHEN ammo_booked > 0 THEN 1 ELSE 0 END")
     con.executescript(INDEXES)
     con.commit()
     con.close()

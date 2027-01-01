@@ -123,20 +123,24 @@ def mfa_recovery(body: dict, db=Depends(get_db), user=Depends(current_user)):
 # ------------------------------------------------------------------ API-Tokens
 class TokenIn(BaseModel):
     name: str = Field("App", max_length=80)
+    expires_days: int | None = Field(None, ge=1, le=3650)  # None = unbegrenzt
 
 
 @router.get("/api/tokens")
 def list_tokens(db=Depends(get_db), user=Depends(current_user)):
-    return [dict(r) for r in db.execute("SELECT id, name, created_at, last_used FROM api_tokens WHERE user_id=?",
+    return [dict(r) for r in db.execute("SELECT id, name, created_at, last_used, expires_at FROM api_tokens WHERE user_id=?",
                                          (user["id"],))]
 
 
 @router.post("/api/tokens", status_code=201)
 def create_token(body: TokenIn, db=Depends(get_db), user=Depends(current_user)):
     tok = "vx_" + secrets.token_urlsafe(32)
-    cur = db.execute("INSERT INTO api_tokens(user_id, name, token_hash) VALUES(?,?,?)",
-                     (user["id"], body.name, hash_token(tok)))
-    return {"id": cur.lastrowid, "name": body.name, "token": tok}
+    exp = None
+    if body.expires_days:
+        exp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() + body.expires_days * 86400))
+    cur = db.execute("INSERT INTO api_tokens(user_id, name, token_hash, expires_at) VALUES(?,?,?,?)",
+                     (user["id"], body.name, hash_token(tok), exp))
+    return {"id": cur.lastrowid, "name": body.name, "token": tok, "expires_at": exp}
 
 
 @router.delete("/api/tokens/{tok_id}", status_code=204)
