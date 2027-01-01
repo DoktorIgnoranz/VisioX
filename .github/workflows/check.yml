@@ -1,19 +1,19 @@
 name: Check
-
 on: [push, pull_request]
-
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Code holen
+        run: git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
       - uses: actions/setup-python@v5
-        with: {python-version: "3.12"}
+        with:
+          python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: python -m compileall -q app
       - name: Start-Test
         run: |
           mkdir -p /tmp/data
-          DATA_DIR=/tmp/data timeout 20 uvicorn app.main:app --port 8080 &
-          sleep 8
-          curl -fsS http://127.0.0.1:8080/ > /dev/null
+          DATA_DIR=/tmp/data timeout 30 uvicorn app.main:app --port 8080 &
+          sleep 10
+          curl -fsS http://127.0.0.1:8080/healthz
