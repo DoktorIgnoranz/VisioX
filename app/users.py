@@ -22,12 +22,14 @@ def _reload(db, uid) -> dict:
 
 # ------------------------------------------------------------------ eigenes Konto
 @router.get("/api/me")
-def me(user=Depends(current_user)):
+def me(db=Depends(get_db), user=Depends(current_user)):
     out = user_public(user)
     out["settings"] = json.loads(user["settings"] or "{}")
     out["auth_mode"] = settings.AUTH_MODE
     out["oidc"] = settings.OIDC_ENABLED
     out["require_mfa"] = settings.REQUIRE_MFA
+    from . import legal
+    out["terms_required"] = bool(legal.terms_required(db) and user.get("terms_version") != legal.terms_version(db))
     out["mfa_setup_required"] = bool(settings.REQUIRE_MFA and user["password_hash"] and not user["totp_enabled"])
     return out
 
@@ -234,5 +236,7 @@ def admin_delete(uid: int, db=Depends(get_db), admin=Depends(admin_user)):
                              (uid,)).fetchall():
         for kind in ("orig", "rect"):
             (IMG_DIR / f"{sid}_{kind}.jpg").unlink(missing_ok=True)
+    from .extras import delete_user_files
+    delete_user_files(db, uid)
     db.execute("DELETE FROM users WHERE id=?", (uid,))
     return Response(status_code=204)

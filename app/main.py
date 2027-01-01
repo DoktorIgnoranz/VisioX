@@ -22,15 +22,19 @@ from .targets import EVENT_TYPES, TARGETS, group_stats, moa, score_hit, target_p
 from .admin import router as admin_router
 from . import logbook
 from .users import router as users_router
+from . import extras
 
 
 @asynccontextmanager
 async def lifespan(_app):
     init_db()
+    stop = threading.Event()
+    threading.Thread(target=extras.scheduler_loop, args=(stop,), daemon=True, name="backup-scheduler").start()
     yield
+    stop.set()
 
 
-app = FastAPI(title="VisioX API", version="3.0.0", docs_url="/api/docs",
+app = FastAPI(title="VisioX API", version="3.1.0", docs_url="/api/docs",
               openapi_url="/api/openapi.json", redoc_url=None, lifespan=lifespan)
 app.add_middleware(SessionMiddleware, secret_key=settings.SESSION_SECRET, session_cookie="vx_session",
                    max_age=settings.SESSION_DAYS * 86400, same_site="lax", https_only=settings.COOKIE_SECURE)
@@ -38,6 +42,7 @@ app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(inv_router)
 app.include_router(admin_router)
+app.include_router(extras.router)
 
 IMG_DIR = settings.DATA_DIR / "images"
 _detect_lock = threading.Semaphore(1)  # max. eine Bildanalyse gleichzeitig -> geringer RAM/CPU-Bedarf
@@ -54,6 +59,7 @@ class TrainingIn(BaseModel):
     weapon_id: int | None = None
     ammo_id: int | None = None
     ammo_auto: bool = True
+    range_id: int | None = None
     event_type: str = Field("training", pattern="^(training|club|competition)$")
     event_name: str | None = Field(None, max_length=200)
     location: str | None = Field(None, max_length=200)
@@ -70,6 +76,7 @@ class TrainingPatch(BaseModel):
     weapon_id: int | None = None
     ammo_id: int | None = None
     ammo_auto: bool | None = None
+    range_id: int | None = None
     event_type: str | None = Field(None, pattern="^(training|club|competition)$")
     event_name: str | None = Field(None, max_length=200)
     location: str | None = Field(None, max_length=200)
@@ -282,11 +289,6 @@ def _refund(db, tr: dict, reason: str):
 
 
 # ---------------------------------------------------------------- Allgemein
-@app.get("/healthz", include_in_schema=False)
-def healthz():
-    return {"ok": True}
-
-
 @app.get("/api/targets")
 def targets():
     return [target_public(k) for k in TARGETS]
@@ -322,6 +324,7 @@ def _apply_weapon_defaults(db, user, data: dict):
         data["target_type"] = data.get("target_type") or w["default_target"]
         data["distance"] = data.get("distance") or w["default_distance"]
     _owned(db, user, "ammo", data.get("ammo_id"))
+    extras.apply_range(db, user, data)
     t = data.get("target_type") or "lg10"
     _target(t)
     data["target_type"] = t
@@ -358,6 +361,8 @@ def patch_training(tid: int, body: TrainingPatch, db=Depends(get_db), user=Depen
     if "ammo_id" in data and data["ammo_id"] != tr["ammo_id"]:
         _owned(db, user, "ammo", data["ammo_id"])
         _refund(db, tr, "Rückbuchung (Munition im Training geändert)")
+    if data.get("range_id"):
+        extras.apply_range(db, user, data)
     for k, v in data.items():
         if k in ("date", "target_type", "scoring", "event_type", "ammo_auto") and v is None:
             continue
@@ -585,6 +590,7 @@ def dashboard(f: Filters = Depends(), db=Depends(get_db), user=Depends(current_u
         "by_weapon": by_weapon, "by_distance": by_distance, "by_category": by_category, "by_target": by_target,
         "by_event": by_event, "maintenance": maintenance,
         "ammo": ammo, "recent": [_public(t) for t in trs[-5:][::-1]],
+        **extras.dashboard_extras(db, user),
     }
 
 

@@ -14,7 +14,8 @@ from pydantic import BaseModel, Field
 
 from .config import settings
 from .db import get_db
-from .mailer import html_mail, mail_config, mail_configured, send_mail
+from . import legal
+from .mailer import get_setting, html_mail, mail_config, mail_configured, send_mail
 from .security import hash_code, throttle, verify_password, verify_totp, hash_password, password_problem
 
 router = APIRouter()
@@ -33,7 +34,8 @@ def user_public(u: dict) -> dict:
             "is_admin": bool(u.get("is_admin")), "active": bool(u.get("active", 1)),
             "mfa_enabled": bool(u.get("totp_enabled")), "must_change_pw": bool(u.get("must_change_pw")),
             "has_password": bool(u.get("password_hash")), "source": src,
-            "last_login": u.get("last_login"), "created_at": u.get("created_at")}
+            "last_login": u.get("last_login"), "created_at": u.get("created_at"),
+            "terms_version": u.get("terms_version"), "terms_accepted_at": u.get("terms_accepted_at")}
 
 
 def _no_admin(db) -> bool:
@@ -97,6 +99,9 @@ def current_user(request: Request, db: sqlite3.Connection = Depends(get_db)) -> 
             raise HTTPException(403, "PASSWORD_CHANGE_REQUIRED")
         if settings.REQUIRE_MFA and user["password_hash"] and not user["totp_enabled"]:
             raise HTTPException(403, "MFA_SETUP_REQUIRED")
+        if not path.startswith("/api/legal") and legal.terms_required(db) \
+                and user.get("terms_version") != legal.terms_version(db):
+            raise HTTPException(403, "TERMS_REQUIRED")
     return user
 
 
@@ -129,7 +134,9 @@ def auth_status(db=Depends(get_db)):
             "oidc": settings.OIDC_ENABLED, "oidc_button": settings.OIDC_BUTTON,
             "setup_required": settings.AUTH_MODE == "app" and settings.LOCAL_LOGIN and _no_admin(db),
             "require_mfa": settings.REQUIRE_MFA,
-            "forgot": settings.AUTH_MODE == "app" and settings.LOCAL_LOGIN and mail_configured(db)}
+            "forgot": settings.AUTH_MODE == "app" and settings.LOCAL_LOGIN and mail_configured(db),
+            "registration": settings.AUTH_MODE == "app" and settings.LOCAL_LOGIN
+            and get_setting(db, "registration_open", "0") == "1"}
 
 
 @router.post("/api/auth/setup")
@@ -141,10 +148,11 @@ def setup(body: SetupIn, request: Request, db=Depends(get_db)):
         raise HTTPException(400, p)
     if db.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE", (body.username,)).fetchone():
         raise HTTPException(400, "Benutzername bereits vergeben")
-    uid = db.execute("INSERT INTO users(subject, username, name, email, password_hash, is_admin) "
-                     "VALUES(?,?,?,?,?,1)", ("local:" + body.username.lower(), body.username,
-                                             body.name or body.username, body.email, hash_password(body.password))
-                     ).lastrowid
+    # Der Betreiber legt die AGB selbst fest – das erste Admin-Konto gilt als zugestimmt
+    uid = db.execute("INSERT INTO users(subject, username, name, email, password_hash, is_admin, terms_version, "
+                     "terms_accepted_at) VALUES(?,?,?,?,?,1,?,CURRENT_TIMESTAMP)",
+                     ("local:" + body.username.lower(), body.username, body.name or body.username, body.email,
+                      hash_password(body.password), legal.terms_version(db))).lastrowid
     user = dict(db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
     start_session(request, db, user)
     return user_public(user)

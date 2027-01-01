@@ -29,6 +29,7 @@ async function api(path, opts = {}) {
     let d; try { d = (await r.json()).detail; } catch {}
     if (r.status === 403 && d === "PASSWORD_CHANGE_REQUIRED") { showForcedPassword(); throw new Error("401"); }
     if (r.status === 403 && d === "MFA_SETUP_REQUIRED") { showForcedMfa(); throw new Error("401"); }
+    if (r.status === 403 && d === "TERMS_REQUIRED") { showTermsGate(); throw new Error("401"); }
     if (Array.isArray(d)) d = "Eingabe ungültig: " + d.map(x => x.loc?.slice(-1)[0]).join(", ");
     throw new Error(typeof d === "string" ? d : ("Fehler " + r.status));
   }
@@ -61,7 +62,7 @@ applyTheme(localStorage.getItem("vx_theme") || "auto");
 function renderNav() {
   const nav = $("#nav");
   if (!ME) { nav.innerHTML = ""; return; }
-  const items = [["#/", "Dashboard"], ["#/results", "Ergebnisse"], ["#/analysis", "Analyse"], ["#/weapons", "Waffen"], ["#/ammo", "Munition"], ["#/settings", "Konto"]];
+  const items = [["#/", "Dashboard"], ["#/results", "Ergebnisse"], ["#/analysis", "Analyse"], ["#/weapons", "Waffen"], ["#/ammo", "Munition"], ["#/ranges", "Stände"], ["#/settings", "Konto"]];
   if (ME.is_admin) items.push(["#/admin/users", "Admin"]);
   const h = location.hash || "#/";
   nav.innerHTML = items.map(([href, label]) => {
@@ -88,7 +89,9 @@ async function showLogin() {
       <button class="pri" type="submit" style="width:100%;justify-content:center">Anmelden</button></form>` : ""}
     ${AUTH.oidc ? `${AUTH.local ? `<p class="muted small" style="text-align:center;margin:.9rem 0">oder</p>` : ""}<a class="btn" style="width:100%;justify-content:center" href="/auth/login">${esc(AUTH.oidc_button)}</a>` : ""}
     ${!AUTH.local && !AUTH.oidc ? `<p class="muted">Keine Anmeldemethode konfiguriert.</p>` : ""}
-    ${AUTH.local ? `<p style="text-align:center;margin:.9rem 0 0"><a href="#/" id="forgot" class="small">Passwort vergessen?</a></p>` : ""}`);
+    ${AUTH.local ? `<p style="text-align:center;margin:.9rem 0 0"><a href="#/" id="forgot" class="small">Passwort vergessen?</a></p>` : ""}
+    ${AUTH.registration ? `<p style="text-align:center;margin:.5rem 0 0" class="small">Noch kein Konto? <a href="#/" id="regLink">Jetzt registrieren</a></p>` : ""}`);
+  $("#regLink")?.addEventListener("click", e => { e.preventDefault(); showRegister(); });
   $("#forgot")?.addEventListener("click", e => { e.preventDefault(); showForgot(); });
   const f = $("#lf");
   if (f) f.addEventListener("submit", async e => {
@@ -145,6 +148,71 @@ function showMfaLogin() {
     catch (err) { toast(err.message); if (/abgelaufen/.test(err.message)) showLogin(); }
   });
 }
+// ------------------------------------------------------------ Rechtliches & Registrierung
+let LEGAL = null;
+async function loadLegal(force) { if (!LEGAL || force) LEGAL = await fetch("/api/legal").then(r => r.json()); return LEGAL; }
+/* Einfaches, sicheres Markdown: ## Überschrift, - Liste, **fett** */
+function mdLite(text) {
+  const inl = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  let html = "", inList = false;
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const l = line.trim();
+    if (l.startsWith("- ")) { if (!inList) { html += "<ul>"; inList = true; } html += `<li>${inl(l.slice(2))}</li>`; continue; }
+    if (inList) { html += "</ul>"; inList = false; }
+    if (l.startsWith("### ")) html += `<h3>${inl(l.slice(4))}</h3>`;
+    else if (l.startsWith("## ")) html += `<h2>${inl(l.slice(3))}</h2>`;
+    else if (l) html += `<p>${inl(l)}</p>`;
+  }
+  return html + (inList ? "</ul>" : "");
+}
+const LEGAL_PAGES = {agb: ["terms", "Allgemeine Geschäftsbedingungen"], datenschutz: ["privacy", "Datenschutzhinweise"], impressum: ["imprint", "Impressum"]};
+async function showLegalPage(kind) {
+  const [key, title] = LEGAL_PAGES[kind] || LEGAL_PAGES.agb;
+  const L = await loadLegal(true);
+  renderNav();
+  $view.innerHTML = `<div class="legal"><p><a href="#/" id="lback">← Zurück</a></p><div class="card"><h1>${title}</h1>
+    ${key === "terms" ? `<p class="muted small">Fassung ${esc(L.version)} · Stand ${esc(L.date)}</p>` : ""}${mdLite(L[key])}</div></div>`;
+  $("#lback").addEventListener("click", e => { e.preventDefault(); history.length > 1 ? history.back() : (location.hash = "#/"); });
+}
+async function showTermsGate() {
+  const L = await loadLegal(true);
+  ME = ME || {}; const keep = ME; ME = null; renderNav(); ME = keep;
+  $view.innerHTML = `<div class="legal"><div class="card"><h1>AGB zustimmen</h1>
+    <p>Bitte lies die Allgemeinen Geschäftsbedingungen (Fassung ${esc(L.version)}, Stand ${esc(L.date)}) und stimme ihnen zu, um VisioX weiter zu nutzen.</p>
+    <div class="legal-box">${mdLite(L.terms)}</div>
+    <p class="small">Informationen zur Datenverarbeitung findest du in den <a href="#/legal/datenschutz">Datenschutzhinweisen</a>.</p>
+    <label class="check"><input type="checkbox" id="tg_ok"> <span>Ich habe die AGB gelesen und stimme ihnen zu.</span></label>
+    <div class="row" style="margin-top:1rem"><button type="button" class="pri" id="tg_go">Zustimmen und fortfahren</button><button type="button" id="tg_out">Abmelden</button></div></div></div>`;
+  action($("#tg_go"), async () => {
+    if (!$("#tg_ok").checked) return toast("Bitte das Häkchen setzen");
+    await api("/api/legal/accept", {method: "POST"}); toast("Danke – Zustimmung gespeichert"); boot();
+  });
+  action($("#tg_out"), logout);
+}
+async function showRegister() {
+  const L = await loadLegal(true);
+  authShell(`<h2>Registrieren</h2>
+    <form id="rf" class="form" style="grid-template-columns:1fr">
+      <div><label for="ru">Benutzername</label><input id="ru" required minlength="3" maxlength="50" pattern="[A-Za-z0-9._@\-]+" autocomplete="username"></div>
+      <div><label for="rn">Anzeigename</label><input id="rn" maxlength="100" autocomplete="name"></div>
+      <div><label for="re">E-Mail</label><input id="re" type="email" required autocomplete="email"><p class="muted small">Wird für „Passwort vergessen“ benötigt.</p></div>
+      <div><label for="rp">Passwort</label><input id="rp" type="password" required autocomplete="new-password"><p class="muted small">Mind. 10 Zeichen, Groß-/Kleinbuchstaben und eine Ziffer.</p></div>
+      ${L.terms_required ? `<label class="check small"><input type="checkbox" id="r_terms" required> <span>Ich habe die <a href="#/legal/agb" target="_blank" rel="noopener">AGB</a> gelesen und stimme ihnen zu.</span></label>` : ""}
+      <p class="muted small">Hinweise zur Verarbeitung deiner Daten: <a href="#/legal/datenschutz" target="_blank" rel="noopener">Datenschutzhinweise</a>.</p>
+      <button class="pri" type="submit">Konto anlegen</button>
+      <p class="small" style="text-align:center"><a href="#/" id="rback">Zurück zur Anmeldung</a></p></form>`);
+  $("#rback").addEventListener("click", e => { e.preventDefault(); showLogin(); });
+  $("#rf").addEventListener("submit", async e => {
+    e.preventDefault();
+    if (L.terms_required && !$("#r_terms").checked) return toast("Bitte den AGB zustimmen");
+    try {
+      const r = await api("/api/auth/register", {method: "POST", json: {username: val("ru"), name: strOrNull(val("rn")), email: val("re"), password: $("#rp").value, accept_terms: !!$("#r_terms")?.checked}});
+      if (r.pending) { $(".auth .card").innerHTML = `<h2>Fast geschafft</h2><p>Dein Konto wurde angelegt und wird von einem Administrator freigeschaltet. Danach kannst du dich anmelden.</p><a href="#/" class="btn" id="pb">Zur Anmeldung</a>`; $("#pb").addEventListener("click", ev => { ev.preventDefault(); showLogin(); }); }
+      else { toast("Willkommen bei VisioX!"); boot(); }
+    } catch (err) { toast(err.message); }
+  });
+}
+
 function showSetup() {
   authShell(`<h2>Ersteinrichtung</h2><p class="muted small">Lege das erste Administrator-Konto an.</p>
     <form id="sf" class="form" style="grid-template-columns:1fr">
@@ -349,6 +417,8 @@ const routes = [
   [/^#\/settings$/, viewSettings],
   [/^#\/admin\/users$/, viewUsers],
   [/^#\/admin\/system$/, viewSystem],
+  [/^#\/admin\/legal$/, viewLegalAdmin],
+  [/^#\/ranges$/, viewRanges],
   [/^#\/analysis/, viewAnalysis],
   [/^#\/offline\/(L\d+)$/, m => viewOfflineTraining(m[1])],
 ];
@@ -368,6 +438,8 @@ async function route() {
 }
 window.addEventListener("hashchange", () => {
   if (location.hash.startsWith("#/reset")) { showReset(hashQuery().get("token") || ""); return; }
+  const lg = location.hash.match(/^#\/legal\/(\w+)/); if (lg) { showLegalPage(lg[1]); return; }
+  if (!ME) { boot(); return; }
   route(); window.scrollTo(0, 0);
 });
 
@@ -387,9 +459,11 @@ const WIDGETS = {
   ammo: {title: "Munitionsbestand", size: "half"},
   maintenance: {title: "Wartung & Schusszähler", size: "half"},
   by_event: {title: "Training / Verein / Wettkampf", size: "half"},
+  need: {title: "Bedürfnis-Status (12/18-Regel)", size: "half"},
+  costs: {title: "Munitionskosten", size: "half"},
   recent: {title: "Letzte Trainings", size: "full"},
 };
-const DEFAULT_LAYOUT = ["kpis", "trend", "monthly", "rings", "by_weapon", "ammo", "maintenance", "by_event", "recent"].map(id => ({id, size: WIDGETS[id].size}));
+const DEFAULT_LAYOUT = ["kpis", "need", "trend", "monthly", "rings", "by_weapon", "ammo", "costs", "maintenance", "by_event", "recent"].map(id => ({id, size: WIDGETS[id].size}));
 const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
 const mLabel = m => MONTHS[+m.slice(5, 7) - 1] + " " + m.slice(2, 4);
 
@@ -422,6 +496,24 @@ function widgetBody(id, d) {
     case "ammo": return d.ammo.length ? `<table class="tbl">${d.ammo.map(a => `<tr><td><a href="#/ammo/${a.id}">${esc(a.name)}</a><br><span class="muted small">${esc(a.caliber || "")}</span></td>
       <td style="text-align:right"><strong>${a.stock.toLocaleString("de-DE")}</strong> ${a.low ? '<span class="badge red">niedrig</span>' : ""}</td></tr>`).join("")}</table>`
       : `<p class="muted small">Noch keine Munition angelegt. <a href="#/ammo/new">Jetzt anlegen</a></p>`;
+    case "need": {
+      if (!d.need) return "";
+      const row = (label, n) => `<div style="margin-bottom:.7rem"><div class="row between"><strong><span class="light ${n.state}"></span>${label}</strong>
+        <span class="small">${n.days}/18 Termine · ${n.months_covered}/12 Monate</span></div>
+        <div class="mgrid" aria-label="Monate mit Training">${n.per_month.map(m => `<span class="${m.days ? "on" : ""}" title="${mLabel(m.month)}: ${m.days} Termin(e)">${MONTHS[+m.month.slice(5, 7) - 1][0]}</span>`).join("")}</div>
+        <div class="small muted">${n.state === "ok" ? `<span style="color:var(--ok)">erfüllt</span>` : `noch ${n.missing_days} Termin(e) bis 18 oder ${n.missing_months.length} Monat(e) ohne Training`}</div></div>`;
+      return row("Gesamt", d.need.all) + (d.need.KW.days ? row("Kurzwaffe", d.need.KW) : "") + (d.need.LW.days ? row("Langwaffe", d.need.LW) : "") +
+        `<p class="small muted">Letzte 12 Monate ab ${fmtDate(d.need.since)}. Gezählt werden Tage mit Training (unabhängig vom Filter). Nur zur Orientierung – maßgeblich sind die Vorgaben von Verband und Behörde.</p>`;
+    }
+    case "costs": {
+      if (!d.costs) return "";
+      const c = d.costs, eur = v => fmt(v, 2) + " €";
+      return `<div class="kpis"><div class="kpi"><div class="muted small">Dieser Monat</div><div class="v">${eur(c.this_month)}</div></div>
+        <div class="kpi"><div class="muted small">Seit 1. Januar</div><div class="v">${eur(c.ytd)}</div></div>
+        <div class="kpi"><div class="muted small">Letzte 12 Monate</div><div class="v">${eur(c.last12)}</div></div></div>
+        ${barChart(c.months.map(m => ({label: mLabel(m.month), value: m.cost})), {label: "Kosten pro Monat"})}
+        <p class="small muted">Verbrauch × Preis pro Schuss (nur eigene Munition). Einkäufe letzte 12 Monate: ${eur(c.purchases_12m)}.${c.shots_without_price ? ` ${c.shots_without_price} Schuss ohne Preisangabe – Preis bei der <a href="#/ammo">Munition</a> hinterlegen.` : ""}</p>`;
+    }
     case "recent": return d.recent.length ? `<ul class="list">${d.recent.map(trainingItem).join("")}</ul>` : `<p class="muted small">Noch keine Trainings.</p>`;
   }
   return "";
@@ -512,7 +604,7 @@ async function viewResults() {
 // ============================================================ Training anlegen / bearbeiten
 async function viewTrainingForm(id) {
   const q = hashQuery();
-  const [weapons, allAmmo] = await Promise.all([api("/api/weapons"), api("/api/ammo")]);
+  const [weapons, allAmmo, ranges] = await Promise.all([api("/api/weapons"), api("/api/ammo"), api("/api/ranges")]);
   const tr = id ? await api(`/api/trainings/${id}`) : {date: new Date().toISOString().slice(0, 10), scoring: "ring", weapon_id: +q.get("weapon_id") || null};
   const opt = (v, label, cur) => `<option value="${esc(v)}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${esc(label)}</option>`;
   $view.innerHTML = `<h1>${id ? "Training bearbeiten" : "Neues Training"}</h1>
@@ -529,6 +621,8 @@ async function viewTrainingForm(id) {
     <div><label for="t_type">Scheibe</label><select id="t_type">${Object.values(TARGETS).map(t => opt(t.key, t.name, tr.target_type || localStorage.getItem("vx_last_type") || "lg10")).join("")}</select></div>
     <div><label for="t_scoring">Wertung</label><select id="t_scoring">${opt("ring", "Ganze Ringe", tr.scoring)}${opt("decimal", "Zehntelwertung", tr.scoring)}</select></div>
     <div><label for="t_cal">Geschossdurchmesser mm (leer = Standard)</label><input id="t_cal" type="number" step="0.01" min="1" max="30" value="${tr.caliber ?? ""}"></div>
+    <div><label for="t_range">Schießstand</label><select id="t_range">${opt("", "– frei eingeben –", tr.range_id)}${ranges.map(r => opt(r.id, r.name, tr.range_id)).join("")}</select>
+      ${ranges.length ? "" : `<p class="small muted"><a href="#/ranges">Stände anlegen</a>, um sie hier auszuwählen.</p>`}</div>
     <div><label for="t_loc">Ort / Stand</label><input id="t_loc" value="${esc(tr.location)}"></div>
     <div class="full"><label for="t_notes">Notizen</label><textarea id="t_notes" rows="3">${esc(tr.notes)}</textarea></div>
   </div>
@@ -558,6 +652,9 @@ async function viewTrainingForm(id) {
     if (w && w.matching_ids.length === 1) aSel.value = w.matching_ids[0];
   });
   fillAmmo(tr.ammo_id);
+  const rSel = $("#t_range");
+  const applyRange = () => { const r = ranges.find(x => x.id === +rSel.value); $("#t_loc").disabled = !!r; if (r) { $("#t_loc").value = r.label; if (r.max_distance && numOrNull(val("t_dist")) > r.max_distance) toast(`Hinweis: ${r.name} hat max. ${fmt(r.max_distance, 0)} m`); } };
+  rSel.addEventListener("change", applyRange); applyRange();
   if (!id && tr.weapon_id) wSel.dispatchEvent(new Event("change"));
   if (!id && !tr.weapon_id) { $("#t_dist").value = TARGETS[typeSel.value].distance; $("#t_cat").value = TARGETS[typeSel.value].category; }
   ph();
@@ -566,7 +663,7 @@ async function viewTrainingForm(id) {
     const body = {date: val("f_date"), event_type: val("t_event"), event_name: strOrNull(val("t_evname")), ammo_auto: $("#t_auto").checked,
       weapon_id: +wSel.value || null, ammo_id: +aSel.value || null, category: val("t_cat"),
       distance: numOrNull(val("t_dist")), target_type: typeSel.value, scoring: val("t_scoring"), caliber: numOrNull(val("t_cal")),
-      location: strOrNull(val("t_loc")), notes: strOrNull(val("t_notes"))};
+      location: strOrNull(val("t_loc")), range_id: +val("t_range") || null, notes: strOrNull(val("t_notes"))};
     try {
       localStorage.setItem("vx_last_type", body.target_type);
       const r = await api(id ? `/api/trainings/${id}` : "/api/trainings", {method: id ? "PATCH" : "POST", json: body});
@@ -870,6 +967,11 @@ async function viewWeapon(id) {
           <input id="c_note" placeholder="Notiz (optional)" style="flex:1;min-width:140px" aria-label="Notiz"><button type="submit" class="pri">Eintragen</button></form>
         ${w.care.length ? `<table class="tbl small" style="margin-top:.6rem">${w.care.map(c => `<tr><td>${fmtDate(c.date)}</td><td>${c.kind === "cleaning" ? "Reinigung" : "Wartung"}${c.note ? " – " + esc(c.note) : ""}</td><td class="muted">bei ${c.shots_total.toLocaleString("de-DE")}</td><td style="text-align:right"><button type="button" class="sm" data-care="${c.id}" aria-label="Eintrag löschen">✕</button></td></tr>`).join("")}</table>` : ""}
       </section>
+      <section class="card"><h2>🔒 Dokumente</h2><p class="small muted">Verschlüsselt gespeichert, z. B. Kaufrechnung, WBK-Scan, Herstellerschussbild (max. 10 MB je Datei).</p>
+        <div id="docs"><p class="muted small">Lade …</p></div>
+        <form id="docF" class="row" style="margin-top:.6rem"><input type="file" id="d_file" required aria-label="Datei" style="flex:1;min-width:160px">
+          <select id="d_kind" style="width:auto" aria-label="Art">${Object.entries(DOC_KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+          <button type="submit" class="pri">Hochladen</button></form></section>
       <section class="card"><h2>Trefferbild</h2><p class="small muted">Alle Treffer dieser Waffe übereinandergelegt.</p><a class="btn" href="#/analysis?weapon_id=${id}">Analyse / Heatmap öffnen</a></section>
       <section class="card w-full"><div class="row between"><h2>Leistung mit dieser Waffe</h2><a href="#/results?weapon_id=${id}" class="small">Alle Ergebnisse anzeigen →</a></div>
         ${widgetBody("kpis", d)}<div style="margin-top:.8rem">${lineChart(d.trend.map(p => ({value: p.avg, label: fmtDate(p.date), href: `#/training/${p.id}`})))}</div></section>
@@ -880,7 +982,23 @@ async function viewWeapon(id) {
     catch (err) { if (err.message !== "401") toast(err.message); }
   });
   $$("[data-care]").forEach(b => action(b, async () => { if (!confirm("Eintrag löschen?")) return; await api(`/api/weapons/${id}/care/${b.dataset.care}`, {method: "DELETE"}); viewWeapon(id); }));
+  const loadDocs = async () => {
+    const docs = await api(`/api/weapons/${id}/docs`);
+    $("#docs").innerHTML = docs.length ? `<table class="tbl small">${docs.map(x => `<tr><td><a href="/api/weapon-docs/${x.id}?inline=true" target="_blank" rel="noopener">${esc(x.name)}</a><br><span class="muted">${DOC_KINDS[x.kind] || ""} · ${fmtBytes(x.size)} · ${fmtDate(x.created_at)}</span></td>
+      <td style="text-align:right;white-space:nowrap"><a class="btn sm" href="/api/weapon-docs/${x.id}" download aria-label="Herunterladen">⬇</a> <button type="button" class="sm" data-doc="${x.id}" aria-label="Löschen">✕</button></td></tr>`).join("")}</table>` : `<p class="muted small">Noch keine Dokumente.</p>`;
+    $$("[data-doc]").forEach(b => action(b, async () => { if (!confirm("Dokument endgültig löschen?")) return; await api(`/api/weapon-docs/${b.dataset.doc}`, {method: "DELETE"}); loadDocs(); }));
+  };
+  loadDocs();
+  $("#docF").addEventListener("submit", async e => {
+    e.preventDefault();
+    const f = $("#d_file").files[0]; if (!f) return;
+    if (f.size > 10 * 1024 * 1024) return toast("Datei größer als 10 MB");
+    const fd = new FormData(); fd.append("file", f); fd.append("kind", val("d_kind"));
+    try { await api(`/api/weapons/${id}/docs`, {method: "POST", body: fd}); toast("Dokument verschlüsselt gespeichert"); $("#d_file").value = ""; loadDocs(); }
+    catch (err) { if (err.message !== "401") toast(err.message); }
+  });
 }
+const DOC_KINDS = {invoice: "Rechnung", wbk: "WBK / Behörde", target: "Schussbild", manual: "Anleitung", other: "Sonstiges"};
 
 async function viewWeaponForm(id) {
   const [w, cals] = await Promise.all([id ? api(`/api/weapons/${id}`) : Promise.resolve({category: "LW", active: true}), api("/api/calibers")]);
@@ -955,19 +1073,32 @@ async function viewAmmo(id) {
     <div><label for="a_lot">Losnummer</label><input id="a_lot" value="${esc(a.lot)}" placeholder="z. B. 2231-07"></div>
     ${id ? "" : `<div><label for="a_stock">Anfangsbestand</label><input id="a_stock" type="number" min="0" step="1" value="0"></div>`}
     <div><label for="a_min">Mindestbestand (Warnung ab ≤)</label><input id="a_min" type="number" min="0" step="1" value="${a.min_stock ?? ""}"></div>
+    <div><label for="a_ppr">Preis pro Schuss in €</label><input id="a_ppr" type="number" min="0" step="0.001" inputmode="decimal" value="${a.price_per_round ?? ""}" placeholder="wird beim Zugang mit Preis berechnet"></div>
+    <div class="full"><label class="check"><input type="checkbox" id="a_reload" ${a.reload ? "checked" : ""}> Wiederladung (Laborierung erfassen)</label></div>
+    <div class="full form" id="a_load" style="padding:0;${a.reload ? "" : "display:none"}">
+      <div><label for="a_powder">Pulver</label><input id="a_powder" maxlength="100" value="${esc(a.powder)}" placeholder="z. B. Vihtavuori N140"></div>
+      <div><label for="a_charge">Ladung</label><input id="a_charge" maxlength="50" value="${esc(a.charge)}" placeholder="z. B. 24,5 gr"></div>
+      <div><label for="a_primer">Zündhütchen</label><input id="a_primer" maxlength="100" value="${esc(a.primer)}"></div>
+      <div><label for="a_oal">OAL / COAL</label><input id="a_oal" maxlength="50" value="${esc(a.oal)}" placeholder="z. B. 71,1 mm"></div>
+      <div class="full"><label for="a_case">Hülse / Vorbereitung</label><input id="a_case" maxlength="200" value="${esc(a.case_info)}" placeholder="z. B. Lapua, 3× geladen, getrimmt"></div></div>
     <div class="full"><label for="a_notes">Notizen</label><textarea id="a_notes" rows="2">${esc(a.notes)}</textarea></div></div>
     <div class="row" style="margin-top:1rem"><button class="pri" type="submit">Speichern</button>${id ? `<button type="button" class="danger" id="adel">Löschen</button>` : `<a class="btn" href="#/ammo">Abbrechen</a>`}</div></form>
   ${id ? `<div><div class="card"><div class="muted small">Lagerbestand</div><div class="stock">${a.stock.toLocaleString("de-DE")} ${a.low ? '<span class="badge red">niedrig</span>' : ""}</div>
       ${a.low ? `<p class="small" style="color:var(--acc)">⚠️ Mindestbestand von ${a.min_stock} erreicht – Nachkauf einplanen.</p>` : ""}
       <div class="row" style="margin-top:.6rem;flex-wrap:nowrap"><input id="adj" type="number" step="1" placeholder="Anzahl" aria-label="Anzahl"><input id="adjr" placeholder="Grund (optional)" aria-label="Grund"></div>
+      <input id="adjp" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Gesamtpreis € bei Zugang (optional)" aria-label="Gesamtpreis" style="margin-top:.5rem">
+      ${a.price_per_round != null ? `<p class="small muted">Aktuell ${fmt(a.price_per_round, 3)} € pro Schuss</p>` : ""}
       <div class="row" style="margin-top:.5rem"><button type="button" class="pri" id="adin">+ Zugang</button><button type="button" id="adout">− Abgang</button></div>
       ${a.weapons.length ? `<p class="small muted" style="margin-top:.8rem">Passend für: ${a.weapons.map(w => `<a href="#/weapon/${w.id}">${esc(w.name)}</a>`).join(", ")}</p>` : ""}</div>
     <div class="card"><h2>Buchungen</h2>${a.moves.length ? `<table class="tbl small">${a.moves.map(m => `<tr><td>${fmtDate(m.created_at)}</td><td>${m.training_id ? `<a href="#/training/${m.training_id}">${esc(m.reason)}</a>` : esc(m.reason || "")}</td>
       <td style="text-align:right;color:${m.delta < 0 ? "var(--acc)" : "var(--ok)"}">${m.delta > 0 ? "+" : ""}${m.delta}</td></tr>`).join("")}</table>` : `<p class="muted small">Keine Buchungen.</p>`}</div></div>` : ""}</div>`;
+  $("#a_reload").addEventListener("change", () => { $("#a_load").style.display = $("#a_reload").checked ? "" : "none"; });
   $("#af").addEventListener("submit", async e => {
     e.preventDefault();
     const body = {name: val("a_name"), manufacturer: strOrNull(val("a_man")), caliber: strOrNull(val("a_cal")), bullet: strOrNull(val("a_bullet")), lot: strOrNull(val("a_lot")),
-      min_stock: val("a_min") === "" ? null : parseInt(val("a_min"), 10), notes: strOrNull(val("a_notes"))};
+      min_stock: val("a_min") === "" ? null : parseInt(val("a_min"), 10), notes: strOrNull(val("a_notes")),
+      price_per_round: numOrNull(val("a_ppr")), reload: $("#a_reload").checked, powder: strOrNull(val("a_powder")), charge: strOrNull(val("a_charge")),
+      primer: strOrNull(val("a_primer")), oal: strOrNull(val("a_oal")), case_info: strOrNull(val("a_case"))};
     if (!id) body.stock = parseInt(val("a_stock") || "0", 10) || 0;
     try { const r = await api(id ? `/api/ammo/${id}` : "/api/ammo", {method: id ? "PATCH" : "POST", json: body}); toast("Gespeichert"); location.hash = `#/ammo/${r.id}`; if (id) viewAmmo(id); }
     catch (err) { if (err.message !== "401") toast(err.message); }
@@ -976,7 +1107,7 @@ async function viewAmmo(id) {
     const adj = sign => async () => {
       const n = parseInt(val("adj"), 10);
       if (!(n > 0)) return toast("Bitte eine positive Anzahl eingeben");
-      await api(`/api/ammo/${id}/adjust`, {method: "POST", json: {delta: sign * n, reason: strOrNull(val("adjr"))}}); viewAmmo(id);
+      await api(`/api/ammo/${id}/adjust`, {method: "POST", json: {delta: sign * n, reason: strOrNull(val("adjr")), price: sign > 0 ? numOrNull(val("adjp")) : null}}); viewAmmo(id);
     };
     action($("#adin"), adj(1)); action($("#adout"), adj(-1));
     action($("#adel"), async () => { if (!confirm("Munition löschen? Verknüpfungen in Trainings werden entfernt.")) return; await api(`/api/ammo/${id}`, {method: "DELETE"}); location.hash = "#/ammo"; });
@@ -1248,7 +1379,7 @@ async function viewAnalysis() {
 
 // ============================================================ Admin: System (E-Mail, Backup)
 function adminTabs(active) {
-  return `<div class="tabs"><a class="btn ${active === "users" ? "pri" : ""}" href="#/admin/users">Benutzer</a><a class="btn ${active === "system" ? "pri" : ""}" href="#/admin/system">E-Mail & Backup</a></div>`;
+  return `<div class="tabs"><a class="btn ${active === "users" ? "pri" : ""}" href="#/admin/users">Benutzer</a><a class="btn ${active === "system" ? "pri" : ""}" href="#/admin/system">E-Mail & Backup</a><a class="btn ${active === "legal" ? "pri" : ""}" href="#/admin/legal">Rechtliches & Registrierung</a></div>`;
 }
 const fmtBytes = b => b > 1e9 ? fmt(b / 1e9, 2) + " GB" : b > 1e6 ? fmt(b / 1e6, 1) + " MB" : fmt(b / 1e3, 0) + " KB";
 async function viewSystem() {
@@ -1276,7 +1407,9 @@ async function viewSystem() {
     <div style="margin-top:1.2rem;border-top:1px solid var(--bd);padding-top:1rem"><h2>Wiederherstellen</h2>
       <p class="small" style="color:var(--acc)">Achtung: Ersetzt <strong>alle</strong> aktuellen Daten und Bilder durch den Stand des Backups. Vorher ein aktuelles Backup herunterladen!</p>
       <input type="file" id="r_file" accept=".zip,application/zip" aria-label="Backup-Datei"><button type="button" class="danger" id="r_go" style="margin-top:.6rem">Backup wiederherstellen</button>
-      <p class="small muted" id="r_stat"></p></div></section></div>`;
+      <p class="small muted" id="r_stat"></p></div></section>
+  <section class="card w-full"><h2>Automatische Backups</h2><div id="sched"><p class="muted small">Lade …</p></div></section></div>`;
+  loadSchedule();
   $("#mf").addEventListener("submit", async e => {
     e.preventDefault();
     const body = {smtp_host: strOrNull(val("m_host")), smtp_port: parseInt(val("m_port"), 10) || 587, smtp_security: val("m_sec"),
@@ -1303,14 +1436,112 @@ async function viewSystem() {
 // ============================================================ Start
 async function boot() {
   if (location.hash.startsWith("#/reset")) { return showReset(hashQuery().get("token") || ""); }
+  const lg = location.hash.match(/^#\/legal\/(\w+)/); if (lg) return showLegalPage(lg[1]);
   try {
     if (!Object.keys(TARGETS).length) (await fetch("/api/targets").then(r => r.json())).forEach(t => TARGETS[t.key] = t);
     ME = await api("/api/me");
   } catch (e) { if (e.message !== "401") $view.innerHTML = `<div class="card">Server nicht erreichbar.</div>`; return; }
   if (ME.must_change_pw) return showForcedPassword();
   if (ME.mfa_setup_required) return showForcedMfa();
+  if (ME.terms_required) return showTermsGate();
   route();
   updateOutboxBanner(); syncOutbox();
 }
+
+// ============================================================ Admin: geplante Backups
+async function loadSchedule() {
+  const s = await api("/api/admin/backup-schedule");
+  const opt = (v, l, cur) => `<option value="${v}" ${String(cur) === String(v) ? "selected" : ""}>${l}</option>`;
+  $("#sched").innerHTML = `<form id="bsf" class="form">
+      <div><label for="b_mode">Zeitplan</label><select id="b_mode">${opt("off", "aus", s.backup_schedule)}${opt("daily", "täglich", s.backup_schedule)}${opt("weekly", "wöchentlich", s.backup_schedule)}</select></div>
+      <div><label for="b_hour">Frühestens ab (Uhr)</label><input id="b_hour" type="number" min="0" max="23" value="${s.backup_hour}"></div>
+      <div><label for="b_keep">Aufbewahren (Anzahl)</label><input id="b_keep" type="number" min="1" max="100" value="${s.backup_keep}"></div>
+      <div><label for="b_url">WebDAV-Ziel (optional)</label><input id="b_url" value="${esc(s.webdav_url)}" placeholder="https://cloud.example.de/remote.php/dav/files/user/visiox"></div>
+      <div><label for="b_user">WebDAV-Benutzer</label><input id="b_user" value="${esc(s.webdav_user)}" autocomplete="off"></div>
+      <div><label for="b_pw">WebDAV-Passwort</label><input id="b_pw" type="password" autocomplete="new-password" placeholder="${s.has_webdav_password ? "•••••• (gespeichert)" : ""}"></div>
+      <div class="full row"><button type="submit" class="pri">Speichern</button><button type="button" id="b_run">Jetzt sichern</button></div></form>
+    <p class="small muted">Backups liegen unter <code>/data/backups</code> im Container. Ältere automatische Backups werden gelöscht, sobald mehr als die angegebene Anzahl vorhanden ist. WebDAV funktioniert z. B. mit Nextcloud oder Synology.</p>
+    ${s.last_run ? `<p class="small">Letzter Lauf: ${esc(s.last_run)} – <span style="color:${s.last_status.startsWith("OK") ? "var(--ok)" : "var(--acc)"}">${esc(s.last_status)}</span></p>` : ""}
+    ${s.backups.length ? `<table class="tbl small">${s.backups.map(b => `<tr><td>${esc(b.name)}</td><td>${fmtBytes(b.size)}</td><td style="text-align:right;white-space:nowrap"><a class="btn sm" href="/api/admin/backups/${encodeURIComponent(b.name)}" download>⬇</a> <button type="button" class="sm" data-bdel="${esc(b.name)}" aria-label="Löschen">✕</button></td></tr>`).join("")}</table>` : `<p class="muted small">Noch keine gespeicherten Backups.</p>`}`;
+  $("#bsf").addEventListener("submit", async e => {
+    e.preventDefault();
+    const body = {backup_schedule: val("b_mode"), backup_hour: parseInt(val("b_hour"), 10) || 0, backup_keep: Math.max(1, parseInt(val("b_keep"), 10) || 4),
+      webdav_url: val("b_url"), webdav_user: val("b_user")};
+    if ($("#b_pw").value) body.webdav_password = $("#b_pw").value;
+    try { await api("/api/admin/backup-schedule", {method: "PUT", json: body}); toast("Zeitplan gespeichert"); loadSchedule(); } catch (err) { if (err.message !== "401") toast(err.message); }
+  });
+  action($("#b_run"), async () => { toast("Backup läuft …"); const r = await api("/api/admin/backups/run", {method: "POST"}); toast(r.status); loadSchedule(); });
+  $$("[data-bdel]").forEach(b => action(b, async () => { if (!confirm("Backup löschen?")) return; await api(`/api/admin/backups/${encodeURIComponent(b.dataset.bdel)}`, {method: "DELETE"}); loadSchedule(); }));
+}
+
+// ============================================================ Admin: Rechtliches & Registrierung
+async function viewLegalAdmin() {
+  if (!ME.is_admin) { $view.innerHTML = `<div class="card">Nur für Administratoren.</div>`; return; }
+  const L = await api("/api/admin/legal");
+  $view.innerHTML = `${adminTabs("legal")}<h1>Rechtliches & Registrierung</h1>
+  ${!L.legal_address || !L.legal_email ? `<div class="card" style="border-color:var(--acc)"><strong>⚠️ Anbieterangaben unvollständig.</strong> Bitte Anschrift und E-Mail ergänzen – sie werden in AGB, Datenschutzhinweisen und Impressum verwendet.</div>` : ""}
+  <form id="lgf"><div class="dash">
+    <section class="card"><h2>Anbieter</h2><div class="form" style="grid-template-columns:1fr">
+      <div><label for="l_prov">Firma / Name</label><input id="l_prov" value="${esc(L.legal_provider)}"></div>
+      <div><label for="l_owner">Inhaber / Verantwortliche Person</label><input id="l_owner" value="${esc(L.legal_owner)}"></div>
+      <div><label for="l_addr">Anschrift (ladungsfähig)</label><textarea id="l_addr" rows="2" placeholder="Straße Nr.&#10;PLZ Ort">${esc(L.legal_address)}</textarea></div>
+      <div><label for="l_mail">E-Mail</label><input id="l_mail" type="email" value="${esc(L.legal_email)}"></div>
+      <div><label for="l_phone">Telefon (optional)</label><input id="l_phone" value="${esc(L.legal_phone)}"></div>
+      <div><label for="l_sup">Zuständige Datenschutz-Aufsichtsbehörde (optional)</label><input id="l_sup" value="${esc(L.legal_supervisory)}" placeholder="z. B. LDI NRW, Düsseldorf"></div>
+      <div><label for="l_imp">Impressum – weitere Angaben (optional)</label><textarea id="l_imp" rows="2" placeholder="z. B. USt-IdNr.">${esc(L.legal_imprint_extra)}</textarea></div></div></section>
+    <section class="card"><h2>Registrierung</h2>
+      ${L.local_login ? "" : `<p class="small" style="color:var(--warn)">Lokale Anmeldung ist deaktiviert – Selbstregistrierung nicht möglich.</p>`}
+      <label class="check"><input type="checkbox" id="l_reg" ${L.registration_open ? "checked" : ""}> Selbstregistrierung auf der Anmeldeseite erlauben</label>
+      <label class="check"><input type="checkbox" id="l_appr" ${L.registration_approval ? "checked" : ""}> Neue Konten erst nach Freischaltung durch einen Admin aktivieren</label>
+      <label class="check"><input type="checkbox" id="l_req" ${L.legal_terms_required ? "checked" : ""}> Zustimmung zu den AGB verlangen (Registrierung und Anmeldung)</label>
+      <h2 style="margin-top:1rem">AGB-Fassung</h2>
+      <p>Aktuelle Fassung <strong>${esc(L.version)}</strong> vom ${esc(L.date)} · zugestimmt: <strong>${L.accepted} / ${L.users}</strong> aktive Benutzer</p>
+      <p class="small muted">Nach inhaltlichen Änderungen „Als neue Fassung veröffentlichen“ wählen. Alle Benutzer müssen dann bei der nächsten Anmeldung erneut zustimmen. Zeitpunkt und Fassung jeder Zustimmung werden gespeichert.</p>
+      <p class="small"><a href="#/legal/agb" target="_blank">AGB ansehen</a> · <a href="#/legal/datenschutz" target="_blank">Datenschutz ansehen</a> · <a href="#/legal/impressum" target="_blank">Impressum ansehen</a></p></section>
+    <section class="card w-full"><h2>AGB-Text</h2><p class="small muted">Leer lassen = mitgelieferte Vorlage. Platzhalter: {provider_line}, {address}, {email}, {url}, {date}. Formatierung: „## Überschrift“, „- Aufzählung“, „**fett**“.</p>
+      <textarea id="l_terms" class="code" rows="12" placeholder="(Vorlage wird verwendet)">${esc(L.legal_terms)}</textarea>
+      <button type="button" class="sm" id="l_tpl_t" style="margin-top:.4rem">Vorlage zum Bearbeiten einfügen</button></section>
+    <section class="card w-full"><h2>Datenschutzhinweise</h2><p class="small muted">Leer lassen = mitgelieferte Vorlage (zusätzlich {phone_line}, {supervisory}).</p>
+      <textarea id="l_priv" class="code" rows="10" placeholder="(Vorlage wird verwendet)">${esc(L.legal_privacy)}</textarea>
+      <button type="button" class="sm" id="l_tpl_p" style="margin-top:.4rem">Vorlage zum Bearbeiten einfügen</button></section>
+  </div>
+  <p class="small muted">Die mitgelieferten Texte sind Vorlagen nach deutschem Recht und ersetzen keine Rechtsberatung. Bitte vor dem Einsatz prüfen und an den eigenen Betrieb anpassen.</p>
+  <div class="row" style="margin:1rem 0"><button type="submit" class="pri">Speichern</button><button type="button" id="l_pub">Speichern & als neue Fassung veröffentlichen</button></div></form>`;
+  $("#l_tpl_t").addEventListener("click", () => { if (!$("#l_terms").value || confirm("Aktuellen Text ersetzen?")) $("#l_terms").value = L.template_terms; });
+  $("#l_tpl_p").addEventListener("click", () => { if (!$("#l_priv").value || confirm("Aktuellen Text ersetzen?")) $("#l_priv").value = L.template_privacy; });
+  const save = async publish => {
+    const body = {legal_provider: val("l_prov"), legal_owner: val("l_owner"), legal_address: val("l_addr"), legal_email: val("l_mail"), legal_phone: val("l_phone"),
+      legal_supervisory: val("l_sup"), legal_imprint_extra: val("l_imp"), legal_terms: $("#l_terms").value, legal_privacy: $("#l_priv").value,
+      registration_open: $("#l_reg").checked, registration_approval: $("#l_appr").checked, legal_terms_required: $("#l_req").checked, publish};
+    await api("/api/admin/legal", {method: "PUT", json: body}); LEGAL = null;
+    toast(publish ? "Neue Fassung veröffentlicht – Benutzer stimmen bei der nächsten Anmeldung zu" : "Gespeichert"); viewLegalAdmin();
+  };
+  $("#lgf").addEventListener("submit", async e => { e.preventDefault(); try { await save(false); } catch (err) { if (err.message !== "401") toast(err.message); } });
+  action($("#l_pub"), async () => { if (!confirm("Neue AGB-Fassung veröffentlichen? Alle Benutzer müssen erneut zustimmen.")) return; await save(true); });
+}
+
+// ============================================================ Schießstände
+async function viewRanges() {
+  const list = await api("/api/ranges");
+  const form = (r = {}) => `<form class="form" data-rid="${r.id || ""}">
+      <div><label>Name *</label><input name="name" required maxlength="150" value="${esc(r.name)}" placeholder="z. B. SV Musterstadt, Stand 2"></div>
+      <div><label>Adresse / Ort</label><input name="address" maxlength="300" value="${esc(r.address)}" placeholder="Straße, PLZ Ort"></div>
+      <div><label>Stand-ID / Vereinsnummer</label><input name="range_code" maxlength="100" value="${esc(r.range_code)}"></div>
+      <div><label>Max. Distanz in m</label><input name="max_distance" type="number" min="1" step="any" value="${r.max_distance ?? ""}"></div>
+      <div class="full"><label>Notizen</label><input name="notes" maxlength="2000" value="${esc(r.notes)}" placeholder="z. B. Öffnungszeiten, Standaufsicht"></div>
+      <div class="full row"><button type="submit" class="pri">${r.id ? "Speichern" : "Anlegen"}</button>${r.id ? `<button type="button" class="danger" data-del="${r.id}">Löschen</button>` : ""}</div></form>`;
+  $view.innerHTML = `<h1>Schießstände</h1><p class="muted small">Stände einmal anlegen und beim Training auswählen – Name, Adresse und Stand-ID landen automatisch im Schießbuch.</p>
+    <div class="dash">${list.map(r => `<section class="card"><div class="row between"><h2>${esc(r.name)}</h2><span class="badge">${r.trainings} Training(s)</span></div>${form(r)}</section>`).join("")}
+    <section class="card"><h2>+ Neuer Stand</h2>${form()}</section></div>`;
+  $$("form[data-rid]").forEach(f => f.addEventListener("submit", async e => {
+    e.preventDefault();
+    const g = n => f.elements[n].value.trim();
+    const body = {name: g("name"), address: strOrNull(g("address")), range_code: strOrNull(g("range_code")), max_distance: numOrNull(g("max_distance")), notes: strOrNull(g("notes"))};
+    try { await api(f.dataset.rid ? `/api/ranges/${f.dataset.rid}` : "/api/ranges", {method: f.dataset.rid ? "PATCH" : "POST", json: body}); toast("Gespeichert"); viewRanges(); }
+    catch (err) { if (err.message !== "401") toast(err.message); }
+  }));
+  $$("[data-del]").forEach(b => action(b, async () => { if (!confirm("Stand löschen? Der Ortstext bleibt in bestehenden Trainings erhalten.")) return; await api(`/api/ranges/${b.dataset.del}`, {method: "DELETE"}); viewRanges(); }));
+}
+
 boot();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

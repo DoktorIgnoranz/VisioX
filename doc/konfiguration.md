@@ -24,6 +24,8 @@ Die Konfiguration erfolgt über die Datei `.env`. E-Mail-Einstellungen werden in
 | `SESSION_SECRET` | Schlüssel für Sitzungs-Cookies (leer = automatisch) | – |
 | `SESSION_DAYS` | Gültigkeit einer Anmeldung in Tagen | `30` |
 | `MAX_UPLOAD_MB` | Maximale Bildgröße | `15` |
+| `VAULT_KEY` | Schlüssel für den Dokumenten-Tresor (Fernet). Leer = automatisch erzeugt und mitgesichert | – |
+| `METRICS_TOKEN` | Aktiviert `/metrics` für Prometheus (Abruf mit `Authorization: Bearer <Token>`) | – (aus) |
 
 ## SSO (OpenID Connect)
 
@@ -56,3 +58,24 @@ und mit **Test-Mail senden** prüfen. Danach erscheint auf der Anmeldeseite „P
 - Reset-Links sind 60 Minuten gültig und nur einmal verwendbar.
 - Die Antwort auf eine Anfrage ist immer gleich, damit keine Konten erraten werden können.
 - Das SMTP-Passwort wird in der Datenbank gespeichert. Am besten ein eigenes Postfach bzw. App-Passwort verwenden.
+
+## Registrierung & Rechtliches
+
+Unter **Admin → Rechtliches & Registrierung**:
+
+- **Anbieterangaben** (Firma, Inhaber, Anschrift, E-Mail, optional Telefon und Aufsichtsbehörde) werden automatisch in AGB, Datenschutzhinweise und Impressum eingesetzt. Vorbelegt sind „Behle-Tech“ und „Hendrik Behle“; Anschrift und E-Mail müssen ergänzt werden.
+- **Selbstregistrierung** schaltet auf der Anmeldeseite „Jetzt registrieren“ frei. Optional werden neue Konten erst nach Freischaltung durch einen Admin (Benutzerverwaltung → aktivieren) nutzbar.
+- **AGB-Zustimmung:** Bei der Registrierung ist ein Häkchen Pflicht. Bestehende, per SSO oder vom Admin angelegte Konten sehen die AGB bei der nächsten Anmeldung und müssen zustimmen, bevor sie weiterarbeiten können. Fassung und Zeitpunkt jeder Zustimmung werden gespeichert.
+- **Neue Fassung:** Nach inhaltlichen Änderungen „Speichern & als neue Fassung veröffentlichen“ wählen. Alle Benutzer müssen dann erneut zustimmen (eine stillschweigende Zustimmung ist bei Verbrauchern in der Regel unwirksam).
+- **Eigene Texte:** Leer gelassene Felder verwenden die mitgelieferte Vorlage. Über „Vorlage zum Bearbeiten einfügen“ lässt sie sich anpassen.
+- Die Seiten sind ohne Anmeldung erreichbar: `/#/legal/agb`, `/#/legal/datenschutz`, `/#/legal/impressum` (auch im Footer verlinkt).
+
+> [!CAUTION]
+> Die Vorlagen orientieren sich am deutschen Recht (BGB-AGB-Recht, DSGVO, DDG, TDDDG, VSBG), ersetzen aber keine Rechtsberatung.
+> Vor dem Einsatz für fremde Nutzer prüfen und an den eigenen Betrieb anpassen.
+
+## Dokumenten-Tresor
+
+Dateien pro Waffe werden mit Fernet (AES-128-CBC + HMAC-SHA256) verschlüsselt unter `/data/vault/` gespeichert.
+Ohne `VAULT_KEY` erzeugt VisioX den Schlüssel `/data/vault.key` selbst und nimmt ihn ins Backup auf.
+Wer Backups ohne Schlüssel möchte, setzt `VAULT_KEY` – dann den Schlüssel unbedingt getrennt aufbewahren, sonst sind die Dokumente nach einer Wiederherstellung nicht mehr lesbar.

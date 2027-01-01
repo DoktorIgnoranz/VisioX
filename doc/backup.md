@@ -26,3 +26,21 @@ docker compose stop
 tar czf visiox-data-$(date +%F).tar.gz data
 docker compose start
 ```
+
+## Automatische Backups
+
+Unter **Admin → E-Mail & Backup → Automatische Backups**:
+
+| Einstellung | Bedeutung |
+|---|---|
+| Zeitplan | aus, täglich oder wöchentlich |
+| Frühestens ab | Stunde, ab der das Backup laufen darf (z. B. 3 Uhr nachts) |
+| Aufbewahren | Anzahl automatischer Backups, ältere werden gelöscht (Rotation) |
+| WebDAV-Ziel | Optional: Ordner-URL, z. B. Nextcloud `https://cloud.example.de/remote.php/dav/files/<user>/visiox` |
+
+Backups liegen unter `./data/backups/`. Der Ordner liegt auf demselben Datenträger – für echten Schutz zusätzlich WebDAV nutzen
+oder `./data/backups/` extern sichern. „Jetzt sichern“ erstellt sofort ein Backup (wird nicht rotiert).
+Der Zeitplan wird alle 5 Minuten geprüft; die Last ist vernachlässigbar.
+
+Das Backup enthält Datenbank, Scheibenbilder, verschlüsselte Dokumente und – falls automatisch erzeugt – den Tresor-Schlüssel.
+Das ZIP ist selbst **nicht** verschlüsselt; WebDAV-Ziele sollten daher vertrauenswürdig sein.

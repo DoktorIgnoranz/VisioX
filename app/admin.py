@@ -1,6 +1,7 @@
 """Admin-Funktionen: E-Mail-Einstellungen, Hilfe bei gesperrten Konten, Backup & Restore."""
 
 import json
+import os
 import shutil
 import sqlite3
 import tempfile
@@ -21,7 +22,7 @@ from .security import throttle
 
 router = APIRouter()
 IMG_DIR = settings.DATA_DIR / "images"
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.1.0"
 
 
 # ------------------------------------------------------------------ E-Mail
@@ -104,26 +105,44 @@ def admin_unlock(uid: int, db=Depends(get_db), admin=Depends(admin_user)):
 
 
 # ------------------------------------------------------------------ Backup & Restore
+VAULT_DIR = settings.DATA_DIR / "vault"
+KEY_FILE = settings.DATA_DIR / "vault.key"
+
+
+def build_backup(zpath: Path):
+    """ZIP mit Datenbank (konsistenter Snapshot), Scheibenbildern und verschlüsselten Dokumenten.
+    Der Tresor-Schlüssel wird nur mitgesichert, wenn er automatisch erzeugt wurde (nicht bei VAULT_KEY)."""
+    tmpdir = Path(tempfile.mkdtemp(prefix="vx-snap-"))
+    try:
+        snap = tmpdir / "visiox.db"
+        src = connect()
+        dst = sqlite3.connect(snap)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("manifest.json", json.dumps({"app": "VisioX", "version": APP_VERSION,
+                                                    "created": time.strftime("%Y-%m-%d %H:%M:%S")}))
+            z.write(snap, "visiox.db")
+            for f in IMG_DIR.glob("*.jpg"):
+                z.write(f, "images/" + f.name, compress_type=zipfile.ZIP_STORED)
+            if VAULT_DIR.exists():
+                for f in VAULT_DIR.glob("*.bin"):
+                    z.write(f, "vault/" + f.name, compress_type=zipfile.ZIP_STORED)
+            if KEY_FILE.exists() and not os.getenv("VAULT_KEY"):
+                z.write(KEY_FILE, "vault.key")
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 @router.get("/api/admin/backup")
 def backup(admin=Depends(admin_user)):
-    """ZIP mit Datenbank (konsistenter Snapshot) und allen Scheibenbildern."""
     tmpdir = Path(tempfile.mkdtemp(prefix="vx-backup-"))
-    snap = tmpdir / "visiox.db"
-    src = connect()
-    dst = sqlite3.connect(snap)
-    try:
-        src.backup(dst)
-    finally:
-        dst.close()
-        src.close()
     name = time.strftime("visiox-backup-%Y%m%d-%H%M%S.zip")
     zpath = tmpdir / name
-    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("manifest.json", json.dumps({"app": "VisioX", "version": APP_VERSION,
-                                                "created": time.strftime("%Y-%m-%d %H:%M:%S")}))
-        z.write(snap, "visiox.db")
-        for f in IMG_DIR.glob("*.jpg"):
-            z.write(f, "images/" + f.name, compress_type=zipfile.ZIP_STORED)
+    build_backup(zpath)
     return FileResponse(zpath, media_type="application/zip", filename=name,
                         background=BackgroundTask(shutil.rmtree, tmpdir, ignore_errors=True))
 
@@ -172,6 +191,17 @@ def restore(file: UploadFile = File(...), admin=Depends(admin_user)):
                     if base and "/" not in base and ".." not in base:
                         (IMG_DIR / base).write_bytes(z.read(n))
                         count += 1
+            if any(n.startswith("vault/") for n in names) or "vault.key" in names:
+                VAULT_DIR.mkdir(parents=True, exist_ok=True)
+                for f in VAULT_DIR.glob("*.bin"):
+                    f.unlink(missing_ok=True)
+                for n in names:
+                    base = Path(n).name
+                    if n.startswith("vault/") and n.endswith(".bin") and base[:-4].isdigit():
+                        (VAULT_DIR / base).write_bytes(z.read(n))
+                if "vault.key" in names and not os.getenv("VAULT_KEY"):
+                    KEY_FILE.write_bytes(z.read("vault.key"))
+                    os.chmod(KEY_FILE, 0o600)
         init_db()  # ältere Backups automatisch auf den aktuellen Stand migrieren
         return {"ok": True, "images": count, "backup_created": meta.get("created"), "backup_version": meta.get("version")}
     finally:

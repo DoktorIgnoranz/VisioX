@@ -30,6 +30,13 @@ Tokens funktionieren unabhängig von MFA und SSO und können jederzeit widerrufe
 | GET/POST | `/api/ammo` | Munition, `POST /api/ammo/{id}/adjust` für Buchungen |
 | GET | `/api/dashboard` | Kennzahlen (gleiche Filter wie `/api/trainings`) |
 | GET | `/api/analysis` | Alle Treffer für Heatmap/Ghost-Target |
+| GET/POST/PATCH/DELETE | `/api/ranges` | Schießstände; im Training `range_id` angeben |
+| GET/POST | `/api/weapons/{id}/docs` | Dokumente einer Waffe (Upload: `multipart/form-data`, Felder `file`, `kind`) |
+| GET/DELETE | `/api/weapon-docs/{id}` | Dokument herunterladen (entschlüsselt) bzw. löschen |
+| GET | `/api/legal` | AGB, Datenschutz, Impressum (ohne Anmeldung) |
+| POST | `/api/legal/accept` | Aktuelle AGB-Fassung akzeptieren (nötig bei Antwort `403 TERMS_REQUIRED`) |
+| POST | `/api/auth/register` | Registrierung (wenn freigeschaltet), `accept_terms: true` erforderlich |
+| GET | `/healthz` · `/metrics` | Healthcheck · Prometheus-Metriken (Bearer `METRICS_TOKEN`) |
 | GET | `/api/export/logbook.pdf` | Schießbuch als PDF (`signature=footer\|row\|none`), CSV über `logbook.csv` |
 
 ## Beispiele
@@ -45,3 +52,7 @@ TID=$(curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/js
 curl -H "Authorization: Bearer $TOKEN" -F image=@scheibe.jpg \
   https://visiox.example.de/api/trainings/$TID/series
 ```
+
+> [!NOTE]
+> Nach Veröffentlichung einer neuen AGB-Fassung antworten alle Endpunkte mit `403` und `{"detail": "TERMS_REQUIRED"}`,
+> bis der Benutzer zugestimmt hat. Eine eigene App sollte dann `/api/legal` anzeigen und `/api/legal/accept` aufrufen.

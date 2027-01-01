@@ -53,11 +53,19 @@ class AmmoIn(BaseModel):
     stock: int = Field(0, ge=0, le=10_000_000)
     min_stock: int | None = Field(None, ge=0, le=10_000_000)
     notes: str | None = Field(None, max_length=2000)
+    price_per_round: float | None = Field(None, ge=0, le=1000)
+    reload: bool = False
+    powder: str | None = Field(None, max_length=100)
+    charge: str | None = Field(None, max_length=50)
+    primer: str | None = Field(None, max_length=100)
+    oal: str | None = Field(None, max_length=50)
+    case_info: str | None = Field(None, max_length=200)
 
 
 class AmmoPatch(AmmoIn):
     name: str | None = Field(None, min_length=1, max_length=100)
     stock: int | None = Field(None, ge=0, le=10_000_000)
+    reload: bool | None = None
 
 
 class CareIn(BaseModel):
@@ -69,6 +77,7 @@ class CareIn(BaseModel):
 class AdjustIn(BaseModel):
     delta: int = Field(ge=-1_000_000, le=1_000_000)
     reason: str | None = Field(None, max_length=200)
+    price: float | None = Field(None, ge=0, le=1_000_000)  # Gesamtpreis des Zugangs, z. B. 45 € für 500 Schuss
 
 
 def _get_weapon(db, user, wid) -> dict:
@@ -86,7 +95,7 @@ def _get_ammo(db, user, aid) -> dict:
 
 
 def _ammo_out(a: dict) -> dict:
-    return {**a, "low": a["min_stock"] is not None and a["stock"] <= a["min_stock"]}
+    return {**a, "reload": bool(a.get("reload")), "low": a["min_stock"] is not None and a["stock"] <= a["min_stock"]}
 
 
 def matching_ammo(db, user, caliber: str | None) -> list[dict]:
@@ -174,6 +183,8 @@ def delete_weapon(wid: int, db=Depends(get_db), user=Depends(current_user)):
     w = _get_weapon(db, user, wid)
     # Ergebnisse bleiben erhalten, der Waffenname wird als Text übernommen
     db.execute("UPDATE trainings SET weapon=COALESCE(weapon, ?), weapon_id=NULL WHERE weapon_id=?", (w["name"], wid))
+    from .extras import delete_weapon_docs
+    delete_weapon_docs(db, wid)
     db.execute("DELETE FROM weapons WHERE id=?", (wid,))
     return Response(status_code=204)
 
@@ -216,6 +227,7 @@ def list_ammo(weapon_id: int | None = None, caliber: str | None = None,
 @router.post("/api/ammo", status_code=201)
 def create_ammo(body: AmmoIn, db=Depends(get_db), user=Depends(current_user)):
     d = body.model_dump()
+    d["reload"] = int(d["reload"])
     aid = db.execute(f"INSERT INTO ammo(user_id, {', '.join(d)}) VALUES(?{', ?' * len(d)})",
                      (user["id"], *d.values())).lastrowid
     if body.stock:
@@ -243,9 +255,9 @@ def patch_ammo(aid: int, body: AmmoPatch, db=Depends(get_db), user=Depends(curre
         db.execute("INSERT INTO ammo_moves(ammo_id, delta, reason) VALUES(?,?,?)",
                    (aid, data["stock"] - old["stock"], "Bestandskorrektur"))
     for k, v in data.items():
-        if k in ("name", "stock") and v is None:
+        if k in ("name", "stock", "reload") and v is None:
             continue
-        db.execute(f"UPDATE ammo SET {k}=? WHERE id=?", (v, aid))
+        db.execute(f"UPDATE ammo SET {k}=? WHERE id=?", (int(v) if isinstance(v, bool) else v, aid))
     return get_ammo(aid, db, user)
 
 
@@ -254,8 +266,11 @@ def adjust_ammo(aid: int, body: AdjustIn, db=Depends(get_db), user=Depends(curre
     a = _get_ammo(db, user, aid)
     new = max(0, a["stock"] + body.delta)
     db.execute("UPDATE ammo SET stock=? WHERE id=?", (new, aid))
-    db.execute("INSERT INTO ammo_moves(ammo_id, delta, reason) VALUES(?,?,?)",
-               (aid, new - a["stock"], body.reason or ("Zugang" if body.delta > 0 else "Abgang")))
+    cost = body.price if body.price is not None and body.delta > 0 else None
+    db.execute("INSERT INTO ammo_moves(ammo_id, delta, reason, cost) VALUES(?,?,?,?)",
+               (aid, new - a["stock"], body.reason or ("Zugang" if body.delta > 0 else "Abgang"), cost))
+    if cost is not None and body.delta > 0:
+        db.execute("UPDATE ammo SET price_per_round=? WHERE id=?", (round(cost / body.delta, 4), aid))
     return get_ammo(aid, db, user)
 
 

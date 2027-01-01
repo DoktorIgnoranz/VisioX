@@ -45,6 +45,16 @@ CREATE TABLE IF NOT EXISTS ammo_moves(
   delta INTEGER NOT NULL, reason TEXT, training_id INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 """
 
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS ranges(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, address TEXT, range_code TEXT, max_distance REAL, notes TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS weapon_docs(
+  id INTEGER PRIMARY KEY, weapon_id INTEGER NOT NULL REFERENCES weapons(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, mime TEXT, size INTEGER, kind TEXT DEFAULT 'other', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+"""
+
 # Spalten, die in späteren Versionen dazugekommen sind (automatische Migration bestehender Datenbanken)
 MIGRATIONS = {
     "users": {
@@ -52,17 +62,19 @@ MIGRATIONS = {
         "active": "INTEGER NOT NULL DEFAULT 1", "totp_secret": "TEXT", "totp_enabled": "INTEGER NOT NULL DEFAULT 0",
         "totp_last_step": "INTEGER NOT NULL DEFAULT 0", "recovery_codes": "TEXT",
         "must_change_pw": "INTEGER NOT NULL DEFAULT 0", "session_epoch": "INTEGER NOT NULL DEFAULT 0",
-        "last_login": "TEXT", "settings": "TEXT",
+        "last_login": "TEXT", "settings": "TEXT", "terms_version": "TEXT", "terms_accepted_at": "TEXT",
     },
     "trainings": {
         "weapon_id": "INTEGER", "ammo_id": "INTEGER", "distance": "REAL", "category": "TEXT",
         "ammo_booked": "INTEGER NOT NULL DEFAULT 0", "event_type": "TEXT NOT NULL DEFAULT 'training'",
-        "event_name": "TEXT", "ammo_auto": "INTEGER NOT NULL DEFAULT 1",
+        "event_name": "TEXT", "ammo_auto": "INTEGER NOT NULL DEFAULT 1", "range_id": "INTEGER",
     },
     "series": {"scoring": "TEXT"},
     "weapons": {"purchase_date": "TEXT", "optics": "TEXT", "accessories": "TEXT",
                 "initial_shots": "INTEGER NOT NULL DEFAULT 0", "clean_interval": "INTEGER"},
-    "ammo": {"lot": "TEXT"},
+    "ammo": {"lot": "TEXT", "price_per_round": "REAL", "reload": "INTEGER NOT NULL DEFAULT 0", "powder": "TEXT",
+             "charge": "TEXT", "primer": "TEXT", "oal": "TEXT", "case_info": "TEXT"},
+    "ammo_moves": {"cost": "REAL"},
     "api_tokens": {"expires_at": "TEXT"},
 }
 
@@ -76,6 +88,8 @@ CREATE INDEX IF NOT EXISTS ix_weapons_user ON weapons(user_id);
 CREATE INDEX IF NOT EXISTS ix_ammo_user ON ammo(user_id);
 CREATE INDEX IF NOT EXISTS ix_ammo_moves ON ammo_moves(ammo_id);
 CREATE INDEX IF NOT EXISTS ix_weapon_care ON weapon_care(weapon_id);
+CREATE INDEX IF NOT EXISTS ix_ranges_user ON ranges(user_id);
+CREATE INDEX IF NOT EXISTS ix_weapon_docs ON weapon_docs(weapon_id);
 """
 
 

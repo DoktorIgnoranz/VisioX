@@ -10,7 +10,7 @@
 ## Installation
 
 ```bash
-git clone https://github.com/<OWNER>/visiox.git
+git clone https://github.com/DoktorIgnoranz/visiox.git
 cd visiox
 cp .env.example .env
 nano .env                    # BASE_URL = öffentliche Adresse, z. B. https://visiox.example.de
@@ -65,6 +65,8 @@ Datenbank-Änderungen werden beim Start automatisch übernommen. Vor größeren 
 | `./data/visiox.db` | SQLite-Datenbank (Benutzer, Ergebnisse, Waffen, Munition, Einstellungen) |
 | `./data/images/` | Hochgeladene und entzerrte Scheibenfotos |
 | `./data/.session_secret` | Schlüssel für Sitzungs-Cookies (wird automatisch erzeugt) |
+| `./data/vault/` · `./data/vault.key` | Verschlüsselte Waffen-Dokumente und Tresor-Schlüssel |
+| `./data/backups/` | Geplante und manuell erstellte Backups |
 
 ## Ressourcen
 
@@ -91,3 +93,20 @@ Das Limit in `docker-compose.yml` kann bei Bedarf angepasst werden:
 ```
 
 Bricht die Analyse sehr großer Fotos wegen Speichermangel ab (Container-Neustart, Exit-Code 137), das Limit auf 512M erhöhen.
+
+## Monitoring
+
+- **Healthcheck:** `GET /healthz` prüft, ob die Datenbank erreichbar ist (HTTP 200 bzw. 503). Der Docker-`HEALTHCHECK` nutzt ihn bereits; Uptime Kuma kann ihn direkt abfragen.
+- **Prometheus:** Mit gesetztem `METRICS_TOKEN` liefert `GET /metrics` u. a. Benutzer-, Trainings- und Trefferzahlen, Größe von Datenbank und Bildern sowie Zeitpunkt und Erfolg des letzten Backups.
+
+```yaml
+scrape_configs:
+  - job_name: visiox
+    scheme: https
+    authorization: {credentials: "<METRICS_TOKEN>"}
+    static_configs: [{targets: ["visiox.example.de"]}]
+```
+
+## Architekturen
+
+Die GitHub-Action baut das Image für `linux/amd64` und `linux/arm64` und veröffentlicht es unter `ghcr.io/doktorignoranz/visiox`.

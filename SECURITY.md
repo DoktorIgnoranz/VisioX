@@ -3,8 +3,8 @@
 ## Unterstützte Versionen
 | Version | Unterstützt |
 |---|---|
-| 3.x | ✅ |
-| < 3.0 | ❌ |
+| 3.1.x | ✅ |
+| < 3.1 | ❌ |
 
 ## Sicherheitslücke melden
 Bitte **kein öffentliches Issue** anlegen. Nutze stattdessen

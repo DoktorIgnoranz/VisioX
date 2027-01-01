@@ -9,6 +9,7 @@
 - [Trefferkennung](#trefferkennung)
 - [Waffen](#waffen)
 - [Munition](#munition)
+- [Schießstände](#schießstände)
 - [Analyse & Dashboard](#analyse--dashboard)
 - [Schießbuch exportieren](#schießbuch-exportieren)
 - [Offline-Nutzung](#offline-nutzung)
@@ -63,7 +64,24 @@ Die Wertung folgt dem Prinzip des Messzylinders: Ein Ring zählt, sobald der Loc
 
 Waffe und Munition werden über das Kaliber verknüpft. Schreibweisen wie `4,5 mm` / `4.5mm` oder `.22 lr` / `.22 L.R.` gelten als gleich.
 
+## Schießstände
+
+Unter **Stände** einmal Name, Adresse, Stand-ID und maximale Distanz anlegen. Im Training den Stand auswählen –
+Name, Adresse und Stand-ID landen dann automatisch im Feld „Ort / Stand“ und damit im PDF-Schießbuch.
+Wird ein Stand später geändert, werden die zugehörigen Einträge angepasst.
+
+## Dokumente, Ladedaten & Kosten
+
+- **Dokumente:** Auf der Seite einer Waffe lassen sich Rechnung, WBK-Scan, Herstellerschussbild oder Anleitung hochladen (max. 10 MB). Sie werden verschlüsselt gespeichert.
+- **Ladedaten:** Bei der Munition „Wiederladung“ anhaken und Pulver, Ladung, Zündhütchen, OAL und Hülse eintragen. Je Laborierung am besten eine eigene Munitionssorte anlegen – dann lassen sich Heatmap und Streukreis über den Munitionsfilter der Analyse direkt vergleichen.
+- **Kosten:** Beim Zugang den Gesamtpreis eintragen (z. B. 500 Schuss für 45 €). VisioX berechnet daraus den Preis pro Schuss; alternativ direkt eintragen.
+
 ## Analyse & Dashboard
+
+**Bedürfnis-Ampel:** zeigt für die letzten 12 Monate, an wie vielen Tagen trainiert wurde (Ziel 18) und in wie vielen Monaten (Ziel 12), gesamt und getrennt nach Kurz- und Langwaffe. Grün = eine der beiden Bedingungen erfüllt. Die Anzeige dient nur der Orientierung; maßgeblich sind Verband und Behörde.
+
+**Munitionskosten:** Verbrauch × Preis pro Schuss für eigene Munition, pro Monat, seit Jahresbeginn und für 12 Monate.
+
 
 - **Dashboard:** über „Anpassen“ Widgets hinzufügen, entfernen, sortieren und in der Breite ändern
 - **Analyse:** alle Treffer einer Auswahl (Waffe, Munition, Zeitraum …) als Ghost-Target mit Heatmap,
