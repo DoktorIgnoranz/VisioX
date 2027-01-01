@@ -1,5 +1,18 @@
 # Änderungsprotokoll
 
+## [4.0.0]
+### Neu
+- Disziplinen (8 Vorlagen + eigene) mit Übernahme von Scheibe, Distanz und Wertung; Filter nach Disziplin
+- Persönliche Bestwerte je Disziplin und Waffe, Hinweis „Neuer Bestwert“ im Training
+- Ziele mit Fortschritt und Frist, Dashboard-Kachel
+- Gruppen & Mannschaften: Einladung mit Zustimmung, Rangliste, Trainer-Ansicht
+- PDF-Nachweis der Schießaktivität (12 Monate, gesamt/KW/LW) aus der Bedürfnis-Ampel
+- Trefferkennung lernt aus Kalibrier-Korrekturen; Fotos mit mehreren Scheiben werden geteilt
+- Erinnerungen per E-Mail, Kalender mit iCal-Abo
+- Wetterdaten (Open-Meteo), Auswertung nach Wind und Temperatur
+- Visierungs-Tagebuch, Vergleichsansicht A/B, englische Oberfläche
+- Audit-Protokoll, Datenexport und Selbstlöschung, Passkeys, verschlüsselte Backups
+
 ## [3.1.0]
 ### Neu
 - Selbstregistrierung (optional, mit Admin-Freischaltung) mit Pflicht-Zustimmung zu den AGB

@@ -349,7 +349,7 @@ def dashboard_extras(db, user) -> dict:
 
 # ================================================================== Geplante Backups
 SCHED_KEYS = ("backup_schedule", "backup_hour", "backup_keep", "webdav_url", "webdav_user", "webdav_password")
-_NAME_RE = re.compile(r"^visiox-(auto|manual)-\d{8}-\d{6}\.zip$")
+_NAME_RE = re.compile(r"^visiox-(auto|manual)-\d{8}-\d{6}\.zip(\.enc)?$")
 _sched_lock = threading.Lock()
 
 
@@ -360,12 +360,14 @@ class ScheduleIn(BaseModel):
     webdav_url: str | None = Field(None, max_length=500)
     webdav_user: str | None = Field(None, max_length=200)
     webdav_password: str | None = Field(None, max_length=500)  # None = unverändert, "" = löschen
+    backup_password: str | None = Field(None, max_length=200)  # None = unverändert, "" = Verschlüsselung aus
 
 
 def _sched(db) -> dict:
     return {"backup_schedule": get_setting(db, "backup_schedule", "off"), "backup_hour": int(get_setting(db, "backup_hour", "3")),
             "backup_keep": int(get_setting(db, "backup_keep", "4")), "webdav_url": get_setting(db, "webdav_url", ""),
             "webdav_user": get_setting(db, "webdav_user", ""), "has_webdav_password": bool(get_setting(db, "webdav_password", "")),
+            "encrypted": bool(get_setting(db, "backup_password", "")),
             "last_run": get_setting(db, "backup_last_run", ""), "last_status": get_setting(db, "backup_last_status", "")}
 
 
@@ -373,7 +375,7 @@ def _list_backups() -> list[dict]:
     if not BACKUP_DIR.exists():
         return []
     return [{"name": f.name, "size": f.stat().st_size, "created": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(f.stat().st_mtime))}
-            for f in sorted(BACKUP_DIR.glob("visiox-*.zip"), key=lambda f: f.stat().st_mtime, reverse=True)
+            for f in sorted(BACKUP_DIR.glob("visiox-*.zip*"), key=lambda f: f.stat().st_mtime, reverse=True)
             if _NAME_RE.match(f.name)]
 
 
@@ -386,7 +388,14 @@ def run_backup(kind: str = "auto") -> dict:
             name = time.strftime(f"visiox-{kind}-%Y%m%d-%H%M%S.zip")
             tmp = BACKUP_DIR / (name + ".part")
             build_backup(tmp)
-            tmp.rename(BACKUP_DIR / name)
+            pw = get_setting(con, "backup_password", "")
+            if pw:
+                from .features import encrypt_file
+                name += ".enc"
+                encrypt_file(tmp, BACKUP_DIR / name, pw)
+                tmp.unlink(missing_ok=True)
+            else:
+                tmp.rename(BACKUP_DIR / name)
             status = f"OK: {name}"
             url = get_setting(con, "webdav_url", "")
             if url:
@@ -438,6 +447,8 @@ def scheduler_loop(stop: threading.Event):
                 con.close()
             if due:
                 run_backup("auto")
+            from .features import daily_jobs
+            daily_jobs()
         except Exception:
             pass
 
@@ -450,8 +461,10 @@ def get_schedule(db=Depends(get_db), admin=Depends(admin_user)):
 @router.put("/api/admin/backup-schedule")
 def put_schedule(body: ScheduleIn, db=Depends(get_db), admin=Depends(admin_user)):
     for k, v in body.model_dump(exclude_unset=True).items():
-        if k == "webdav_password" and v is None:
+        if k in ("webdav_password", "backup_password") and v is None:
             continue
+        if k == "backup_password" and v and len(v) < 10:
+            raise HTTPException(400, "Backup-Passwort: mindestens 10 Zeichen")
         if v is not None:
             set_setting(db, k, str(v).strip())
     if body.webdav_url and not re.match(r"^https?://", body.webdav_url):
@@ -471,7 +484,8 @@ def run_now(admin=Depends(admin_user)):
 def download_backup(name: str, admin=Depends(admin_user)):
     if not _NAME_RE.match(name) or not (BACKUP_DIR / name).exists():
         raise HTTPException(404, "Backup nicht gefunden")
-    return FileResponse(BACKUP_DIR / name, media_type="application/zip", filename=name)
+    return FileResponse(BACKUP_DIR / name, media_type="application/octet-stream" if name.endswith(".enc") else "application/zip",
+                        filename=name)
 
 
 @router.delete("/api/admin/backups/{name}", status_code=204)

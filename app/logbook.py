@@ -35,7 +35,7 @@ def rows(trainings: list[dict]) -> list[dict]:
         out.append({
             "date": t["date"], "type": t.get("event_label") or "Training", "place": place,
             "weapon": t.get("weapon_name") or "", "caliber": caliber, "category": t.get("category") or "",
-            "discipline": t.get("target_name") or "", "distance": t.get("distance"),
+            "discipline": t.get("discipline_name") or t.get("target_name") or "", "distance": t.get("distance"),
             "ammo": (t.get("ammo_name") or "") + (f" · Los {t['ammo_lot']}" if t.get("ammo_lot") else ""),
             "shots": t["shots"], "total": t["total"], "avg": t.get("avg_per_shot"),
             "decimal": t.get("scoring") == "decimal" or (t["total"] or 0) % 1 != 0,

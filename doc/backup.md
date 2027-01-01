@@ -43,4 +43,5 @@ oder `./data/backups/` extern sichern. „Jetzt sichern“ erstellt sofort ein B
 Der Zeitplan wird alle 5 Minuten geprüft; die Last ist vernachlässigbar.
 
 Das Backup enthält Datenbank, Scheibenbilder, verschlüsselte Dokumente und – falls automatisch erzeugt – den Tresor-Schlüssel.
-Das ZIP ist selbst **nicht** verschlüsselt; WebDAV-Ziele sollten daher vertrauenswürdig sein.
+Mit einem **Backup-Passwort** (mind. 10 Zeichen) werden alle Backups – geplant, „Jetzt sichern“ und Download – mit AES-256-GCM verschlüsselt (Endung `.zip.enc`).
+Zur Wiederherstellung das Passwort unter „Wiederherstellen“ angeben. **Ohne Passwort ist keine Wiederherstellung möglich.**

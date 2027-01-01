@@ -23,6 +23,7 @@ from .admin import router as admin_router
 from . import logbook
 from .users import router as users_router
 from . import extras
+from . import features
 
 
 @asynccontextmanager
@@ -34,8 +35,9 @@ async def lifespan(_app):
     stop.set()
 
 
-app = FastAPI(title="VisioX API", version="3.1.0", docs_url="/api/docs",
+app = FastAPI(title="VisioX API", version="4.0.0", docs_url="/api/docs",
               openapi_url="/api/openapi.json", redoc_url=None, lifespan=lifespan)
+app.middleware("http")(features.audit_mw)
 app.add_middleware(SessionMiddleware, secret_key=settings.SESSION_SECRET, session_cookie="vx_session",
                    max_age=settings.SESSION_DAYS * 86400, same_site="lax", https_only=settings.COOKIE_SECURE)
 app.include_router(auth_router)
@@ -43,6 +45,7 @@ app.include_router(users_router)
 app.include_router(inv_router)
 app.include_router(admin_router)
 app.include_router(extras.router)
+app.include_router(features.router)
 
 IMG_DIR = settings.DATA_DIR / "images"
 _detect_lock = threading.Semaphore(1)  # max. eine Bildanalyse gleichzeitig -> geringer RAM/CPU-Bedarf
@@ -60,6 +63,10 @@ class TrainingIn(BaseModel):
     ammo_id: int | None = None
     ammo_auto: bool = True
     range_id: int | None = None
+    discipline_id: int | None = None
+    outdoor: bool | None = None
+    wind: float | None = Field(None, ge=0, le=200)
+    temp: float | None = Field(None, ge=-50, le=60)
     event_type: str = Field("training", pattern="^(training|club|competition)$")
     event_name: str | None = Field(None, max_length=200)
     location: str | None = Field(None, max_length=200)
@@ -77,6 +84,10 @@ class TrainingPatch(BaseModel):
     ammo_id: int | None = None
     ammo_auto: bool | None = None
     range_id: int | None = None
+    discipline_id: int | None = None
+    outdoor: bool | None = None
+    wind: float | None = Field(None, ge=0, le=200)
+    temp: float | None = Field(None, ge=-50, le=60)
     event_type: str | None = Field(None, pattern="^(training|club|competition)$")
     event_name: str | None = Field(None, max_length=200)
     location: str | None = Field(None, max_length=200)
@@ -112,7 +123,9 @@ class Filters:
     def __init__(self, target_type: str | None = None, weapon_id: int | None = None, ammo_id: int | None = None,
                  category: str | None = Query(None, pattern="^(KW|LW)$"), distance: float | None = None,
                  date_from: str | None = None, date_to: str | None = None, days: int | None = Query(None, ge=1),
-                 event_type: str | None = Query(None, pattern="^(training|club|competition)$")):
+                 event_type: str | None = Query(None, pattern="^(training|club|competition)$"),
+                 discipline_id: int | None = None):
+        self.discipline_id = discipline_id
         self.target_type, self.weapon_id, self.ammo_id = target_type, weapon_id, ammo_id
         self.event_type = event_type
         self.category, self.distance, self.date_to = category, distance, date_to
@@ -124,7 +137,7 @@ class Filters:
         q, p = ["user_id=?"], [user["id"]]
         for col, val in (("target_type", self.target_type), ("weapon_id", self.weapon_id),
                          ("ammo_id", self.ammo_id), ("category", self.category), ("distance", self.distance),
-                         ("event_type", self.event_type)):
+                         ("event_type", self.event_type), ("discipline_id", self.discipline_id)):
             if val is not None and val != "":
                 q.append(f"{col}=?")
                 p.append(val)
@@ -214,7 +227,10 @@ def _training_out(db, tr: dict, with_series: bool = False) -> dict:
         if tr["ammo_id"] else None
     out = {**{k: tr[k] for k in ("id", "date", "target_type", "scoring", "caliber", "distance", "category",
                                 "weapon_id", "ammo_id", "ammo_booked", "ammo_auto", "event_type", "event_name",
-                                "location", "notes", "created_at")},
+                                "location", "notes", "created_at", "range_id", "discipline_id", "outdoor",
+                                "wind", "temp")},
+           "weather": json.loads(tr["weather"]) if tr.get("weather") else None,
+           "discipline_name": features.discipline_name(db, tr.get("discipline_id")),
            "event_label": EVENT_TYPES.get(tr["event_type"] or "training", "Training"),
            "ammo_low": bool(a and a["min_stock"] is not None and a["stock"] <= a["min_stock"]),
            "ammo_lot": a["lot"] if a else None,
@@ -245,9 +261,10 @@ def _img_path(sid: int, kind: str) -> Path:
 def _run_detection(db, sid: int, data: bytes, tr: dict):
     with _detect_lock:
         res = detect.analyze(data, _target(tr["target_type"]), tr["caliber"])
+    features.apply_learned_calib(db, tr, res)
     _img_path(sid, "rect").write_bytes(detect.encode_jpeg(res["image"]))
-    db.execute("UPDATE series SET calib=?, detect_info=?, has_image=1 WHERE id=?",
-               (json.dumps(res["calib"]), json.dumps(res["info"]), sid))
+    db.execute("UPDATE series SET calib=?, auto_calib=?, detect_info=?, has_image=1 WHERE id=?",
+               (json.dumps(res["calib"]), json.dumps(res["calib"]), json.dumps(res["info"]), sid))
     db.execute("DELETE FROM hits WHERE series_id=?", (sid,))
     db.executemany("INSERT INTO hits(series_id, x, y, source) VALUES(?,?,?, 'auto')",
                    [(sid, x, y) for x, y in res["hits"]])
@@ -325,6 +342,7 @@ def _apply_weapon_defaults(db, user, data: dict):
         data["distance"] = data.get("distance") or w["default_distance"]
     _owned(db, user, "ammo", data.get("ammo_id"))
     extras.apply_range(db, user, data)
+    features.apply_discipline(db, user, data)
     t = data.get("target_type") or "lg10"
     _target(t)
     data["target_type"] = t
@@ -338,10 +356,12 @@ def create_training(body: TrainingIn, db=Depends(get_db), user=Depends(current_u
     sofern nicht angegeben."""
     d = body.model_dump()
     d["ammo_auto"] = int(d["ammo_auto"])
+    d["outdoor"] = int(bool(d.get("outdoor")))
     _apply_weapon_defaults(db, user, d)
     cols = list(d)
     tid = db.execute(f"INSERT INTO trainings(user_id, {', '.join(cols)}) VALUES(?{', ?' * len(cols)})",
                      (user["id"], *d.values())).lastrowid
+    features.schedule_weather(tid)
     return _training_out(db, _get_training(db, user, tid), True)
 
 
@@ -363,11 +383,15 @@ def patch_training(tid: int, body: TrainingPatch, db=Depends(get_db), user=Depen
         _refund(db, tr, "Rückbuchung (Munition im Training geändert)")
     if data.get("range_id"):
         extras.apply_range(db, user, data)
+    if data.get("discipline_id"):
+        features.get_discipline(db, user, data["discipline_id"])
     for k, v in data.items():
         if k in ("date", "target_type", "scoring", "event_type", "ammo_auto") and v is None:
             continue
         db.execute(f"UPDATE trainings SET {k}=? WHERE id=?", (int(v) if isinstance(v, bool) else v, tid))
     sync_ammo(db, tid, "Fremdmunition – Rückbuchung" if data.get("ammo_auto") is False else None)
+    if {"outdoor", "range_id", "date"} & set(data):
+        features.schedule_weather(tid)
     return _training_out(db, _get_training(db, user, tid), True)
 
 
@@ -434,8 +458,10 @@ def get_series(sid: int, db=Depends(get_db), user=Depends(current_user)):
 @app.patch("/api/series/{sid}")
 def patch_series(sid: int, body: SeriesPatch, db=Depends(get_db), user=Depends(current_user)):
     """manual_total / manual_shots = null setzt die Handkorrektur zurück."""
-    _get_series(db, user, sid)
+    s0, tr0 = _get_series(db, user, sid)
     data = body.model_dump(exclude_unset=True)
+    if data.get("calib"):
+        features.learn_calib(db, user, tr0, s0, data["calib"])
     if "calib" in data:
         data["calib"] = json.dumps(data["calib"]) if data["calib"] else None
     for k, v in data.items():
@@ -591,6 +617,7 @@ def dashboard(f: Filters = Depends(), db=Depends(get_db), user=Depends(current_u
         "by_event": by_event, "maintenance": maintenance,
         "ammo": ammo, "recent": [_public(t) for t in trs[-5:][::-1]],
         **extras.dashboard_extras(db, user),
+        **features.dashboard_more(db, user),
     }
 
 

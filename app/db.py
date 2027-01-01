@@ -55,6 +55,43 @@ CREATE TABLE IF NOT EXISTS weapon_docs(
   name TEXT NOT NULL, mime TEXT, size INTEGER, kind TEXT DEFAULT 'other', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 """
 
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS disciplines(
+  id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL,
+  target_type TEXT, category TEXT, distance REAL, shots INTEGER, series_count INTEGER, time_limit INTEGER,
+  scoring TEXT, notes TEXT);
+CREATE TABLE IF NOT EXISTS goals(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL,
+  metric TEXT NOT NULL, target REAL NOT NULL, discipline_id INTEGER, weapon_id INTEGER,
+  start_date TEXT, due_date TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS groups(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS group_members(
+  group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member', status TEXT NOT NULL DEFAULT 'invited', PRIMARY KEY(group_id, user_id));
+CREATE TABLE IF NOT EXISTS events(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, date TEXT NOT NULL,
+  time TEXT, title TEXT NOT NULL, kind TEXT DEFAULT 'training', range_id INTEGER, notes TEXT);
+CREATE TABLE IF NOT EXISTS sight_settings(
+  id INTEGER PRIMARY KEY, weapon_id INTEGER NOT NULL REFERENCES weapons(id) ON DELETE CASCADE, date TEXT,
+  distance REAL, elevation TEXT, windage TEXT, optic TEXT, ammo_id INTEGER, note TEXT);
+CREATE TABLE IF NOT EXISTS audit_log(
+  id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, actor_id INTEGER, actor TEXT, action TEXT,
+  target TEXT, status INTEGER, ip TEXT);
+CREATE TABLE IF NOT EXISTS passkeys(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, cred_id TEXT UNIQUE NOT NULL,
+  public_key BLOB NOT NULL, sign_count INTEGER DEFAULT 0, name TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  last_used TEXT);
+CREATE TABLE IF NOT EXISTS calib_learn(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, target_type TEXT,
+  ratio REAL, dx REAL, dy REAL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS notif_sent(
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, key TEXT NOT NULL,
+  sent_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, key));
+"""
+
 # Spalten, die in späteren Versionen dazugekommen sind (automatische Migration bestehender Datenbanken)
 MIGRATIONS = {
     "users": {
@@ -63,13 +100,16 @@ MIGRATIONS = {
         "totp_last_step": "INTEGER NOT NULL DEFAULT 0", "recovery_codes": "TEXT",
         "must_change_pw": "INTEGER NOT NULL DEFAULT 0", "session_epoch": "INTEGER NOT NULL DEFAULT 0",
         "last_login": "TEXT", "settings": "TEXT", "terms_version": "TEXT", "terms_accepted_at": "TEXT",
+        "lang": "TEXT", "notify": "TEXT", "cal_token": "TEXT",
     },
     "trainings": {
         "weapon_id": "INTEGER", "ammo_id": "INTEGER", "distance": "REAL", "category": "TEXT",
         "ammo_booked": "INTEGER NOT NULL DEFAULT 0", "event_type": "TEXT NOT NULL DEFAULT 'training'",
-        "event_name": "TEXT", "ammo_auto": "INTEGER NOT NULL DEFAULT 1", "range_id": "INTEGER",
+        "event_name": "TEXT", "ammo_auto": "INTEGER NOT NULL DEFAULT 1", "range_id": "INTEGER", "discipline_id": "INTEGER", "outdoor": "INTEGER NOT NULL DEFAULT 0",
+        "weather": "TEXT", "wind": "REAL", "temp": "REAL",
     },
-    "series": {"scoring": "TEXT"},
+    "series": {"scoring": "TEXT", "auto_calib": "TEXT"},
+    "ranges": {"lat": "REAL", "lon": "REAL"},
     "weapons": {"purchase_date": "TEXT", "optics": "TEXT", "accessories": "TEXT",
                 "initial_shots": "INTEGER NOT NULL DEFAULT 0", "clean_interval": "INTEGER"},
     "ammo": {"lot": "TEXT", "price_per_round": "REAL", "reload": "INTEGER NOT NULL DEFAULT 0", "powder": "TEXT",
@@ -89,6 +129,9 @@ CREATE INDEX IF NOT EXISTS ix_ammo_user ON ammo(user_id);
 CREATE INDEX IF NOT EXISTS ix_ammo_moves ON ammo_moves(ammo_id);
 CREATE INDEX IF NOT EXISTS ix_weapon_care ON weapon_care(weapon_id);
 CREATE INDEX IF NOT EXISTS ix_ranges_user ON ranges(user_id);
+CREATE INDEX IF NOT EXISTS ix_events_user ON events(user_id, date);
+CREATE INDEX IF NOT EXISTS ix_audit_ts ON audit_log(ts);
+CREATE INDEX IF NOT EXISTS ix_goals_user ON goals(user_id);
 CREATE INDEX IF NOT EXISTS ix_weapon_docs ON weapon_docs(weapon_id);
 """
 

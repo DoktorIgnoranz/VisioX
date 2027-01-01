@@ -62,14 +62,14 @@ applyTheme(localStorage.getItem("vx_theme") || "auto");
 function renderNav() {
   const nav = $("#nav");
   if (!ME) { nav.innerHTML = ""; return; }
-  const items = [["#/", "Dashboard"], ["#/results", "Ergebnisse"], ["#/analysis", "Analyse"], ["#/weapons", "Waffen"], ["#/ammo", "Munition"], ["#/ranges", "Stände"], ["#/settings", "Konto"]];
+  const items = [["#/", "Dashboard"], ["#/results", "Ergebnisse"], ["#/analysis", "Analyse"], ["#/goals", "Ziele"], ["#/calendar", "Kalender"], ["#/weapons", "Waffen"], ["#/ammo", "Munition"], ["#/ranges", "Stände"], ["#/groups", "Gruppen"], ["#/settings", "Konto"]];
   if (ME.is_admin) items.push(["#/admin/users", "Admin"]);
   const h = location.hash || "#/";
   nav.innerHTML = items.map(([href, label]) => {
     const act = href === "#/" ? (h === "#/" || h === "" || h === "#") : h.startsWith(href) ||
       (href === "#/results" && /^#\/(training|series)/.test(h)) || (href === "#/weapons" && h.startsWith("#/weapon/")) ||
       (href === "#/ammo" && h.startsWith("#/ammo/")) || (href === "#/admin/users" && h.startsWith("#/admin")) ||
-      (href === "#/results" && h.startsWith("#/offline"));
+      (href === "#/results" && h.startsWith("#/offline")) || (href === "#/analysis" && h.startsWith("#/compare")) || (href === "#/ranges" && h.startsWith("#/disciplines"));
     return `<a href="${href}" class="${act ? "act" : ""}">${label}</a>`;
   }).join("");
 }
@@ -382,8 +382,11 @@ function hbars(items, opts = {}) {
 // ============================================================ Filter (Ergebnisse & Dashboard)
 let FILTER_OPTS = null;
 async function filterOptions(force) { if (!FILTER_OPTS || force) FILTER_OPTS = await api("/api/trainings/filters"); return FILTER_OPTS; }
+let DISCS = null;
+async function disciplines(force) { if (!DISCS || force) DISCS = await api("/api/disciplines"); return DISCS; }
 async function filterBar(el, values, onChange, withPeriod = true) {
   const o = await filterOptions(true);
+  const dl = await disciplines();
   const opt = (v, label, cur) => `<option value="${esc(v)}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${esc(label)}</option>`;
   el.innerHTML = `<div class="filters">
     ${withPeriod ? `<div><label for="f_days">Zeitraum</label><select id="f_days">${opt("", "Gesamt", values.days)}${opt(30, "30 Tage", values.days)}${opt(90, "90 Tage", values.days)}${opt(180, "6 Monate", values.days)}${opt(365, "12 Monate", values.days)}</select></div>` : ""}
@@ -392,9 +395,10 @@ async function filterBar(el, values, onChange, withPeriod = true) {
     <div><label for="f_cat">KW / LW</label><select id="f_cat">${opt("", "Alle", values.category)}${opt("KW", "Kurzwaffe", values.category)}${opt("LW", "Langwaffe", values.category)}</select></div>
     <div><label for="f_dist">Distanz</label><select id="f_dist">${opt("", "Alle", values.distance)}${o.distances.map(d => opt(d, fmt(d, 0) + " m", values.distance)).join("")}</select></div>
     <div><label for="f_ammo">Munition</label><select id="f_ammo">${opt("", "Alle", values.ammo_id)}${o.ammo.map(a => opt(a.id, a.name + (a.caliber ? ` (${a.caliber})` : ""), values.ammo_id)).join("")}</select></div>
+    <div><label for="f_disc">Disziplin</label><select id="f_disc">${opt("", "Alle", values.discipline_id)}${dl.map(d => opt(d.id, d.name, values.discipline_id)).join("")}</select></div>
     <div><label for="f_target">Scheibe</label><select id="f_target">${opt("", "Alle", values.target_type)}${Object.values(TARGETS).map(t => opt(t.key, t.name, values.target_type)).join("")}</select></div>
     <div><button type="button" id="f_reset" class="sm">Filter zurücksetzen</button></div></div>`;
-  const read = () => ({days: withPeriod ? val("f_days") : "", weapon_id: val("f_weapon"), category: val("f_cat"), distance: val("f_dist"), ammo_id: val("f_ammo"), target_type: val("f_target"), event_type: val("f_event")});
+  const read = () => ({days: withPeriod ? val("f_days") : "", weapon_id: val("f_weapon"), category: val("f_cat"), distance: val("f_dist"), ammo_id: val("f_ammo"), target_type: val("f_target"), event_type: val("f_event"), discipline_id: val("f_disc")});
   $$("select", el).forEach(s => s.addEventListener("change", () => onChange(read())));
   $("#f_reset", el).addEventListener("click", () => onChange({}));
 }
@@ -577,12 +581,12 @@ async function viewDashboard() {
 // ============================================================ Ergebnisse (Liste mit Filtern)
 async function viewResults() {
   const q = hashQuery();
-  const filters = Object.fromEntries(["days", "weapon_id", "category", "distance", "ammo_id", "target_type"].map(k => [k, q.get(k) || ""]));
+  const filters = Object.fromEntries(["days", "weapon_id", "category", "distance", "ammo_id", "target_type", "event_type", "discipline_id"].map(k => [k, q.get(k) || ""]));
   const trs = await api("/api/trainings" + qs(filters));
   const shots = trs.reduce((a, t) => a + t.shots, 0), total = trs.reduce((a, t) => a + t.total, 0);
   $view.innerHTML = `<div class="row between"><h1>Ergebnisse</h1><a class="btn pri" href="#/training/new${filters.weapon_id ? "?weapon_id=" + filters.weapon_id : ""}">+ Neues Training</a></div>
     <div class="card" id="rfilter"></div>
-    <details class="card" id="exp"><summary><strong>📄 Schießbuch exportieren (PDF / CSV)</strong></summary>
+    <details class="card" id="exp"><summary><strong>Schießbuch exportieren (PDF / CSV)</strong></summary>
       <p class="muted small">Exportiert die Einträge mit den oben gesetzten Filtern (Waffe, KW/LW, Art …) im gewählten Zeitraum – z. B. als Nachweis der regelmäßigen Schießaktivität.</p>
       <div class="form"><div><label for="e_from">Von</label><input id="e_from" type="date" value="${new Date(Date.now() - 364 * 864e5).toISOString().slice(0, 10)}"></div>
         <div><label for="e_to">Bis</label><input id="e_to" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
@@ -604,12 +608,13 @@ async function viewResults() {
 // ============================================================ Training anlegen / bearbeiten
 async function viewTrainingForm(id) {
   const q = hashQuery();
-  const [weapons, allAmmo, ranges] = await Promise.all([api("/api/weapons"), api("/api/ammo"), api("/api/ranges")]);
+  const [weapons, allAmmo, ranges, discs] = await Promise.all([api("/api/weapons"), api("/api/ammo"), api("/api/ranges"), disciplines(true)]);
   const tr = id ? await api(`/api/trainings/${id}`) : {date: new Date().toISOString().slice(0, 10), scoring: "ring", weapon_id: +q.get("weapon_id") || null};
   const opt = (v, label, cur) => `<option value="${esc(v)}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${esc(label)}</option>`;
   $view.innerHTML = `<h1>${id ? "Training bearbeiten" : "Neues Training"}</h1>
   <form class="card" id="tf"><div class="form">
     <div><label for="f_date">Datum</label><input id="f_date" type="date" required value="${esc(tr.date)}"></div>
+    <div><label for="t_disc">Disziplin</label><select id="t_disc">${opt("", "– keine –", tr.discipline_id)}${discs.map(x => opt(x.id, x.name + (x.shots ? ` (${x.shots} Schuss)` : ""), tr.discipline_id)).join("")}</select><p class="small muted" id="disc_hint"></p></div>
     <div><label for="t_event">Art</label><select id="t_event">${Object.entries(EVENT_TYPES).map(([k, v]) => opt(k, v, tr.event_type || "training")).join("")}</select></div>
     <div><label for="t_evname">Veranstaltung / Schießstand</label><input id="t_evname" maxlength="200" value="${esc(tr.event_name)}" placeholder="z. B. Kreismeisterschaft, SV Musterstadt"></div>
     <div><label for="t_weapon">Waffe (Vorlage)</label><select id="t_weapon">${opt("", "– keine –", tr.weapon_id)}${weapons.filter(w => w.active || w.id === tr.weapon_id).map(w => opt(w.id, `${w.name}${w.caliber ? " (" + w.caliber + ")" : ""}`, tr.weapon_id)).join("")}</select>
@@ -624,6 +629,9 @@ async function viewTrainingForm(id) {
     <div><label for="t_range">Schießstand</label><select id="t_range">${opt("", "– frei eingeben –", tr.range_id)}${ranges.map(r => opt(r.id, r.name, tr.range_id)).join("")}</select>
       ${ranges.length ? "" : `<p class="small muted"><a href="#/ranges">Stände anlegen</a>, um sie hier auszuwählen.</p>`}</div>
     <div><label for="t_loc">Ort / Stand</label><input id="t_loc" value="${esc(tr.location)}"></div>
+    <div><label class="check" style="margin-top:1.4rem"><input type="checkbox" id="t_out" ${tr.outdoor ? "checked" : ""}> Im Freien (Wetter erfassen)</label></div>
+    <div class="row" style="flex-wrap:nowrap"><div style="flex:1"><label for="t_wind">Wind km/h</label><input id="t_wind" type="number" min="0" max="200" step="any" value="${tr.wind ?? ""}" placeholder="auto"></div>
+      <div style="flex:1"><label for="t_temp">Temperatur °C</label><input id="t_temp" type="number" min="-50" max="60" step="any" value="${tr.temp ?? ""}" placeholder="auto"></div></div>
     <div class="full"><label for="t_notes">Notizen</label><textarea id="t_notes" rows="3">${esc(tr.notes)}</textarea></div>
   </div>
   <p class="muted small">Munitionsabzug: Die Schusszahl wird automatisch vom Lager abgebucht und bei Änderungen angeglichen. Haken entfernen, wenn Fremd- oder Vereinsmunition geschossen wurde.</p>
@@ -652,6 +660,10 @@ async function viewTrainingForm(id) {
     if (w && w.matching_ids.length === 1) aSel.value = w.matching_ids[0];
   });
   fillAmmo(tr.ammo_id);
+  const dSel = $("#t_disc");
+  const applyDisc = (init) => { const x = discs.find(d => d.id === +dSel.value); $("#disc_hint").textContent = x ? [x.shots && `${x.shots} Schuss`, x.series_count && `${x.series_count} Serien`, x.time_limit && `${x.time_limit} min`].filter(Boolean).join(" · ") : "";
+    if (x && !init) { if (x.target_type) { typeSel.value = x.target_type; ph(); } if (x.category) $("#t_cat").value = x.category; if (x.distance) $("#t_dist").value = x.distance; if (x.scoring) $("#t_scoring").value = x.scoring; } };
+  dSel.addEventListener("change", () => applyDisc(false)); applyDisc(true);
   const rSel = $("#t_range");
   const applyRange = () => { const r = ranges.find(x => x.id === +rSel.value); $("#t_loc").disabled = !!r; if (r) { $("#t_loc").value = r.label; if (r.max_distance && numOrNull(val("t_dist")) > r.max_distance) toast(`Hinweis: ${r.name} hat max. ${fmt(r.max_distance, 0)} m`); } };
   rSel.addEventListener("change", applyRange); applyRange();
@@ -663,7 +675,8 @@ async function viewTrainingForm(id) {
     const body = {date: val("f_date"), event_type: val("t_event"), event_name: strOrNull(val("t_evname")), ammo_auto: $("#t_auto").checked,
       weapon_id: +wSel.value || null, ammo_id: +aSel.value || null, category: val("t_cat"),
       distance: numOrNull(val("t_dist")), target_type: typeSel.value, scoring: val("t_scoring"), caliber: numOrNull(val("t_cal")),
-      location: strOrNull(val("t_loc")), range_id: +val("t_range") || null, notes: strOrNull(val("t_notes"))};
+      location: strOrNull(val("t_loc")), range_id: +val("t_range") || null, notes: strOrNull(val("t_notes")),
+      discipline_id: +val("t_disc") || null, outdoor: $("#t_out").checked, wind: numOrNull(val("t_wind")), temp: numOrNull(val("t_temp"))};
     try {
       localStorage.setItem("vx_last_type", body.target_type);
       const r = await api(id ? `/api/trainings/${id}` : "/api/trainings", {method: id ? "PATCH" : "POST", json: body});
@@ -680,6 +693,21 @@ async function viewTrainingForm(id) {
 }
 
 // ============================================================ Trainingsdetail
+/* Foto mit mehreren Scheiben (z. B. Streifen) in Einzelbilder zerlegen */
+async function splitImage(file, layout) {
+  if (!layout || layout === "1") return [file];
+  const [cols, rows] = layout.split("x").map(n => parseInt(n, 10) || 1);
+  const img = await createImageBitmap(file, {imageOrientation: "from-image"}).catch(() => null);
+  if (!img) return [file];
+  const w = img.width / cols, h = img.height / rows, out = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const cv = document.createElement("canvas"); cv.width = Math.round(w); cv.height = Math.round(h);
+    cv.getContext("2d").drawImage(img, c * w, r * h, w, h, 0, 0, cv.width, cv.height);
+    const blob = await new Promise(res => cv.toBlob(res, "image/jpeg", 0.92));
+    out.push(new File([blob], `scheibe-${r * cols + c + 1}.jpg`, {type: "image/jpeg"}));
+  }
+  return out;
+}
 async function shrinkImage(file) {
   try {
     const bmp = await createImageBitmap(file);
@@ -701,6 +729,8 @@ async function viewTraining(id) {
     ["Munition", tr.ammo_id ? `<a href="#/ammo/${tr.ammo_id}">${esc(tr.ammo_name)}</a>${tr.ammo_lot ? ` <span class="muted small">Los ${esc(tr.ammo_lot)}</span>` : ""}` : "–"],
     ["KW / LW", catName(tr.category)], ["Distanz", tr.distance ? fmt(tr.distance, 0) + " m" : "–"], ["Scheibe", esc(tr.target_name)],
     ["Wertung", tr.scoring === "decimal" ? "Zehntel" : "Ganze Ringe"], ["Ort", esc(tr.location || "–")]];
+  if (tr.discipline_name) info.unshift(["Disziplin", esc(tr.discipline_name)]);
+  if (tr.wind != null || tr.temp != null || tr.weather) { const w = tr.weather || {}; info.push(["Wetter", esc([tr.temp != null && fmt(tr.temp, 0) + " °C", tr.wind != null && "Wind " + fmt(tr.wind, 0) + " km/h", w.gusts != null && "Böen " + fmt(w.gusts, 0), w.rain ? fmt(w.rain, 1) + " mm Regen" : ""].filter(Boolean).join(" · ")) + (w.source ? ` <span class="muted small">(${esc(w.source)})</span>` : "")]); }
   $view.innerHTML = `
   <div class="row between"><h1>${fmtDate(tr.date)} · ${esc(tr.weapon_name || tr.target_name)}</h1>
     <div class="row"><a class="btn" href="#/training/${id}/edit">Bearbeiten</a><button class="danger" id="del" type="button">Löschen</button></div></div>
@@ -714,7 +744,10 @@ async function viewTraining(id) {
   ${tr.ammo_id ? `<div class="card row between"><div><strong>Munitionsverbrauch</strong><br><span class="muted small">${tr.ammo_auto ? `${tr.ammo_booked} Schuss automatisch abgebucht` : "Fremd-/Vereinsmunition – kein Abzug vom Lager"} · Lagerbestand ${tr.ammo_stock ?? "–"}</span>
       ${tr.ammo_low ? ` <span class="badge red">Mindestbestand erreicht</span>` : ""}</div>
     <label class="check small"><input type="checkbox" id="autoAmmo" ${tr.ammo_auto ? "checked" : ""}> aus eigenem Lager</label></div>` : ""}
+  <div id="records"></div>
   <div class="card"><h2>Serie hinzufügen</h2>
+    <div class="row" style="margin-bottom:.6rem"><label for="split" class="small" style="margin:0">Scheiben pro Foto</label>
+      <select id="split" style="width:auto">${[["1", "1 (Einzelscheibe)"], ["2x1", "2 nebeneinander"], ["3x1", "3 nebeneinander"], ["5x1", "5 nebeneinander (Streifen)"], ["1x2", "2 untereinander"], ["2x2", "2 × 2"], ["5x2", "5 × 2 (Zehnerstreifen)"]].map(([v, l]) => `<option value="${v}" ${localStorage.getItem("vx_split") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     <div class="row">
       <label class="btn pri" style="margin:0">📷 Foto aufnehmen<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
       <label class="btn" style="margin:0">🖼️ Bild(er) wählen<input id="pick" type="file" accept="image/*" multiple hidden></label>
@@ -747,9 +780,13 @@ async function viewTraining(id) {
       await outbox.add({type: "series", trainingId: id, ...m, uid: ME.id}); toast("Offline gespeichert"); updateOutboxBanner();
     }
   });
-  const upload = async files => {
+  api(`/api/trainings/${id}/records`).then(r => { if (r.length) $("#records").innerHTML = `<div class="card" style="border-color:var(--ok)"><strong>Neuer Bestwert!</strong><ul style="margin:.3rem 0 0 1.1rem">${r.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`; }).catch(() => {});
+  $("#split").addEventListener("change", e => localStorage.setItem("vx_split", e.target.value));
+  const upload = async rawFiles => {
     let last = null;
-    for (const [i, f] of [...files].entries()) {
+    const files = [];
+    for (const f of rawFiles) files.push(...await splitImage(f, val("split") || "1"));
+    for (const [i, f] of files.entries()) {
       stat.textContent = `Lade hoch und werte aus … (${i + 1}/${files.length})`;
       const fd = new FormData();
       fd.append("image", await shrinkImage(f), "scheibe.jpg");
@@ -967,11 +1004,19 @@ async function viewWeapon(id) {
           <input id="c_note" placeholder="Notiz (optional)" style="flex:1;min-width:140px" aria-label="Notiz"><button type="submit" class="pri">Eintragen</button></form>
         ${w.care.length ? `<table class="tbl small" style="margin-top:.6rem">${w.care.map(c => `<tr><td>${fmtDate(c.date)}</td><td>${c.kind === "cleaning" ? "Reinigung" : "Wartung"}${c.note ? " – " + esc(c.note) : ""}</td><td class="muted">bei ${c.shots_total.toLocaleString("de-DE")}</td><td style="text-align:right"><button type="button" class="sm" data-care="${c.id}" aria-label="Eintrag löschen">✕</button></td></tr>`).join("")}</table>` : ""}
       </section>
-      <section class="card"><h2>🔒 Dokumente</h2><p class="small muted">Verschlüsselt gespeichert, z. B. Kaufrechnung, WBK-Scan, Herstellerschussbild (max. 10 MB je Datei).</p>
+      <section class="card"><h2>Dokumente</h2><p class="small muted">Verschlüsselt gespeichert, z. B. Kaufrechnung, WBK-Scan, Herstellerschussbild (max. 10 MB je Datei).</p>
         <div id="docs"><p class="muted small">Lade …</p></div>
         <form id="docF" class="row" style="margin-top:.6rem"><input type="file" id="d_file" required aria-label="Datei" style="flex:1;min-width:160px">
           <select id="d_kind" style="width:auto" aria-label="Art">${Object.entries(DOC_KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
           <button type="submit" class="pri">Hochladen</button></form></section>
+      <section class="card"><h2>Visierungs-Tagebuch</h2><p class="small muted">Einstellungen je Distanz, z. B. „12 Klicks hoch“.</p><div id="sights"></div>
+        <form id="sightF" class="form" style="margin-top:.5rem">
+          <div><label for="si_dist">Distanz m</label><input id="si_dist" type="number" min="1" step="any" required></div>
+          <div><label for="si_el">Höhe</label><input id="si_el" maxlength="50" placeholder="+12 Klicks"></div>
+          <div><label for="si_wi">Seite</label><input id="si_wi" maxlength="50" placeholder="2 links"></div>
+          <div><label for="si_op">Optik / Visier</label><input id="si_op" maxlength="150" value="${esc(w.optics || "")}"></div>
+          <div class="full"><label for="si_note">Notiz</label><input id="si_note" maxlength="1000"></div>
+          <div class="full"><button type="submit" class="pri">Speichern</button></div></form></section>
       <section class="card"><h2>Trefferbild</h2><p class="small muted">Alle Treffer dieser Waffe übereinandergelegt.</p><a class="btn" href="#/analysis?weapon_id=${id}">Analyse / Heatmap öffnen</a></section>
       <section class="card w-full"><div class="row between"><h2>Leistung mit dieser Waffe</h2><a href="#/results?weapon_id=${id}" class="small">Alle Ergebnisse anzeigen →</a></div>
         ${widgetBody("kpis", d)}<div style="margin-top:.8rem">${lineChart(d.trend.map(p => ({value: p.avg, label: fmtDate(p.date), href: `#/training/${p.id}`})))}</div></section>
@@ -989,6 +1034,17 @@ async function viewWeapon(id) {
     $$("[data-doc]").forEach(b => action(b, async () => { if (!confirm("Dokument endgültig löschen?")) return; await api(`/api/weapon-docs/${b.dataset.doc}`, {method: "DELETE"}); loadDocs(); }));
   };
   loadDocs();
+  const loadSights = async () => {
+    const ss = await api(`/api/weapons/${id}/sights`);
+    $("#sights").innerHTML = ss.length ? `<table class="tbl small"><tr><th>Distanz</th><th>Höhe</th><th>Seite</th><th>Optik</th><th></th></tr>${ss.map(x => `<tr><td>${fmt(x.distance, 0)} m</td><td>${esc(x.elevation || "–")}</td><td>${esc(x.windage || "–")}</td><td>${esc(x.optic || "")}${x.note ? `<br><span class="muted">${esc(x.note)} · ${fmtDate(x.date)}</span>` : ""}</td><td><button type="button" class="sm" data-sight="${x.id}" aria-label="Löschen">✕</button></td></tr>`).join("")}</table>` : `<p class="muted small">Noch keine Einträge.</p>`;
+    $$("[data-sight]").forEach(b => action(b, async () => { await api(`/api/weapons/${id}/sights/${b.dataset.sight}`, {method: "DELETE"}); loadSights(); }));
+  };
+  loadSights();
+  $("#sightF").addEventListener("submit", async e => {
+    e.preventDefault();
+    try { await api(`/api/weapons/${id}/sights`, {method: "POST", json: {distance: numOrNull(val("si_dist")), elevation: strOrNull(val("si_el")), windage: strOrNull(val("si_wi")), optic: strOrNull(val("si_op")), note: strOrNull(val("si_note"))}}); e.target.reset(); loadSights(); }
+    catch (err) { if (err.message !== "401") toast(err.message); }
+  });
   $("#docF").addEventListener("submit", async e => {
     e.preventDefault();
     const f = $("#d_file").files[0]; if (!f) return;
@@ -1332,10 +1388,10 @@ function dirText(mx, my, t) {
 }
 async function viewAnalysis() {
   const q = hashQuery();
-  const filters = Object.fromEntries(["days", "weapon_id", "category", "distance", "ammo_id", "target_type", "event_type"].map(k => [k, q.get(k) || ""]));
+  const filters = Object.fromEntries(["days", "weapon_id", "category", "distance", "ammo_id", "target_type", "event_type", "discipline_id"].map(k => [k, q.get(k) || ""]));
   const d = await api("/api/analysis" + qs(filters));
   const opts = JSON.parse(localStorage.getItem("vx_an_opts") || '{"heat":true,"dots":true,"mpis":false}');
-  $view.innerHTML = `<h1>Analyse – Ghost-Target & Heatmap</h1>
+  $view.innerHTML = `<div class="row between"><h1>Analyse – Ghost-Target & Heatmap</h1><a class="btn" href="#/compare">Vergleichen</a></div>
     <div class="card" id="afilter"></div>
     <div class="editor"><div class="card" id="ghost"></div>
       <div><div class="card" id="astats"></div>
@@ -1379,7 +1435,7 @@ async function viewAnalysis() {
 
 // ============================================================ Admin: System (E-Mail, Backup)
 function adminTabs(active) {
-  return `<div class="tabs"><a class="btn ${active === "users" ? "pri" : ""}" href="#/admin/users">Benutzer</a><a class="btn ${active === "system" ? "pri" : ""}" href="#/admin/system">E-Mail & Backup</a><a class="btn ${active === "legal" ? "pri" : ""}" href="#/admin/legal">Rechtliches & Registrierung</a></div>`;
+  return `<div class="tabs"><a class="btn ${active === "users" ? "pri" : ""}" href="#/admin/users">Benutzer</a><a class="btn ${active === "system" ? "pri" : ""}" href="#/admin/system">E-Mail & Backup</a><a class="btn ${active === "legal" ? "pri" : ""}" href="#/admin/legal">Rechtliches & Registrierung</a><a class="btn ${active === "audit" ? "pri" : ""}" href="#/admin/audit">Protokoll</a></div>`;
 }
 const fmtBytes = b => b > 1e9 ? fmt(b / 1e9, 2) + " GB" : b > 1e6 ? fmt(b / 1e6, 1) + " MB" : fmt(b / 1e3, 0) + " KB";
 async function viewSystem() {
@@ -1406,7 +1462,7 @@ async function viewSystem() {
     <a class="btn pri" href="/api/admin/backup" download>⬇️ Backup herunterladen</a>
     <div style="margin-top:1.2rem;border-top:1px solid var(--bd);padding-top:1rem"><h2>Wiederherstellen</h2>
       <p class="small" style="color:var(--acc)">Achtung: Ersetzt <strong>alle</strong> aktuellen Daten und Bilder durch den Stand des Backups. Vorher ein aktuelles Backup herunterladen!</p>
-      <input type="file" id="r_file" accept=".zip,application/zip" aria-label="Backup-Datei"><button type="button" class="danger" id="r_go" style="margin-top:.6rem">Backup wiederherstellen</button>
+      <input type="file" id="r_file" accept=".zip,.enc,application/zip" aria-label="Backup-Datei"><input type="password" id="r_pw" placeholder="Backup-Passwort (nur bei .enc)" autocomplete="off" style="margin-top:.5rem" aria-label="Backup-Passwort"><button type="button" class="danger" id="r_go" style="margin-top:.6rem">Backup wiederherstellen</button>
       <p class="small muted" id="r_stat"></p></div></section>
   <section class="card w-full"><h2>Automatische Backups</h2><div id="sched"><p class="muted small">Lade …</p></div></section></div>`;
   loadSchedule();
@@ -1425,7 +1481,7 @@ async function viewSystem() {
     if (!f) return toast("Bitte eine Backup-Datei (ZIP) auswählen");
     if (!confirm("Wirklich ALLE aktuellen Daten durch das Backup ersetzen?")) return;
     $("#r_stat").textContent = "Stelle wieder her …";
-    const fd = new FormData(); fd.append("file", f);
+    const fd = new FormData(); fd.append("file", f); if ($("#r_pw").value) fd.append("password", $("#r_pw").value);
     const r = await api("/api/admin/restore", {method: "POST", body: fd});
     $("#r_stat").textContent = `Wiederhergestellt: Backup vom ${r.backup_created}, ${r.images} Bilder.`;
     try { await caches.delete(API_CACHE); } catch {}
@@ -1458,9 +1514,11 @@ async function loadSchedule() {
       <div><label for="b_keep">Aufbewahren (Anzahl)</label><input id="b_keep" type="number" min="1" max="100" value="${s.backup_keep}"></div>
       <div><label for="b_url">WebDAV-Ziel (optional)</label><input id="b_url" value="${esc(s.webdav_url)}" placeholder="https://cloud.example.de/remote.php/dav/files/user/visiox"></div>
       <div><label for="b_user">WebDAV-Benutzer</label><input id="b_user" value="${esc(s.webdav_user)}" autocomplete="off"></div>
+      <div><label for="b_enc">Backup-Passwort (Verschlüsselung)</label><input id="b_enc" type="password" autocomplete="new-password" placeholder="${s.encrypted ? "•••••• (aktiv – leer lassen = unverändert)" : "leer = unverschlüsselt"}">
+        ${s.encrypted ? `<label class="check small"><input type="checkbox" id="b_enc_off"> Verschlüsselung abschalten</label>` : ""}</div>
       <div><label for="b_pw">WebDAV-Passwort</label><input id="b_pw" type="password" autocomplete="new-password" placeholder="${s.has_webdav_password ? "•••••• (gespeichert)" : ""}"></div>
       <div class="full row"><button type="submit" class="pri">Speichern</button><button type="button" id="b_run">Jetzt sichern</button></div></form>
-    <p class="small muted">Backups liegen unter <code>/data/backups</code> im Container. Ältere automatische Backups werden gelöscht, sobald mehr als die angegebene Anzahl vorhanden ist. WebDAV funktioniert z. B. mit Nextcloud oder Synology.</p>
+    <p class="small muted">Mit Backup-Passwort werden alle Backups (auch der Download) mit AES-256 verschlüsselt (Endung .enc). <strong>Passwort gut aufbewahren</strong> – ohne es ist keine Wiederherstellung möglich. Backups liegen unter <code>/data/backups</code> im Container. Ältere automatische Backups werden gelöscht, sobald mehr als die angegebene Anzahl vorhanden ist. WebDAV funktioniert z. B. mit Nextcloud oder Synology.</p>
     ${s.last_run ? `<p class="small">Letzter Lauf: ${esc(s.last_run)} – <span style="color:${s.last_status.startsWith("OK") ? "var(--ok)" : "var(--acc)"}">${esc(s.last_status)}</span></p>` : ""}
     ${s.backups.length ? `<table class="tbl small">${s.backups.map(b => `<tr><td>${esc(b.name)}</td><td>${fmtBytes(b.size)}</td><td style="text-align:right;white-space:nowrap"><a class="btn sm" href="/api/admin/backups/${encodeURIComponent(b.name)}" download>⬇</a> <button type="button" class="sm" data-bdel="${esc(b.name)}" aria-label="Löschen">✕</button></td></tr>`).join("")}</table>` : `<p class="muted small">Noch keine gespeicherten Backups.</p>`}`;
   $("#bsf").addEventListener("submit", async e => {
@@ -1468,6 +1526,8 @@ async function loadSchedule() {
     const body = {backup_schedule: val("b_mode"), backup_hour: parseInt(val("b_hour"), 10) || 0, backup_keep: Math.max(1, parseInt(val("b_keep"), 10) || 4),
       webdav_url: val("b_url"), webdav_user: val("b_user")};
     if ($("#b_pw").value) body.webdav_password = $("#b_pw").value;
+    if ($("#b_enc").value) body.backup_password = $("#b_enc").value;
+    if ($("#b_enc_off")?.checked) body.backup_password = "";
     try { await api("/api/admin/backup-schedule", {method: "PUT", json: body}); toast("Zeitplan gespeichert"); loadSchedule(); } catch (err) { if (err.message !== "401") toast(err.message); }
   });
   action($("#b_run"), async () => { toast("Backup läuft …"); const r = await api("/api/admin/backups/run", {method: "POST"}); toast(r.status); loadSchedule(); });
@@ -1543,5 +1603,3 @@ async function viewRanges() {
   $$("[data-del]").forEach(b => action(b, async () => { if (!confirm("Stand löschen? Der Ortstext bleibt in bestehenden Trainings erhalten.")) return; await api(`/api/ranges/${b.dataset.del}`, {method: "DELETE"}); viewRanges(); }));
 }
 
-boot();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

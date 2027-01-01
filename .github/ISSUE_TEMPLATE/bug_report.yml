@@ -15,7 +15,7 @@ body:
     attributes: {label: Was hast du erwartet?}
   - type: input
     id: version
-    attributes: {label: VisioX-Version, placeholder: "3.1.0"}
+    attributes: {label: VisioX-Version, placeholder: "4.0.0"}
     validations: {required: true}
   - type: dropdown
     id: geraet

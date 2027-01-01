@@ -10,6 +10,11 @@
 - [Waffen](#waffen)
 - [Munition](#munition)
 - [Schießstände](#schießstände)
+- [Disziplinen, Ziele & Bestwerte](#disziplinen-ziele--bestwerte)
+- [Gruppen & Mannschaften](#gruppen--mannschaften)
+- [Kalender & Erinnerungen](#kalender--erinnerungen)
+- [Wetter & Visierung](#wetter--visierung)
+- [Konto, Datenschutz & Sprache](#konto-datenschutz--sprache)
 - [Analyse & Dashboard](#analyse--dashboard)
 - [Schießbuch exportieren](#schießbuch-exportieren)
 - [Offline-Nutzung](#offline-nutzung)
@@ -70,6 +75,35 @@ Unter **Stände** einmal Name, Adresse, Stand-ID und maximale Distanz anlegen. I
 Name, Adresse und Stand-ID landen dann automatisch im Feld „Ort / Stand“ und damit im PDF-Schießbuch.
 Wird ein Stand später geändert, werden die zugehörigen Einträge angepasst.
 
+## Disziplinen, Ziele & Bestwerte
+
+- **Disziplinen** (Stände → Disziplinen): Vorlagen wie „Luftgewehr 40 Schuss“ oder eigene. Im Training gewählt, werden Scheibe, Distanz und Wertung übernommen.
+- **Bestwerte:** je Disziplin (nur vollständige Durchgänge), je Waffe (bester Schnitt ab 10 Schuss) und beste Serie. Neue Bestwerte erscheinen im Training.
+- **Ziele:** z. B. „Ø 9,5 bis 30.06.“, optional je Disziplin oder Waffe. Fortschritt im Dashboard.
+
+## Gruppen & Mannschaften
+
+Wer eine Gruppe anlegt, ist Trainer und lädt per Benutzername oder E-Mail ein. Erst wenn das Mitglied annimmt, sind seine Ergebnisse
+für Trainer sichtbar. Mitglieder sehen die Rangliste, Trainer zusätzlich die einzelnen Trainings. Austreten ist jederzeit möglich.
+
+## Kalender & Erinnerungen
+
+Termine unter **Kalender** anlegen; über „Abo-Adresse erzeugen“ in Outlook oder am Handy abonnieren. Erinnerungen unter **Konto** einschalten.
+
+## Wetter & Visierung
+
+- **Wetter:** Beim Stand „Koordinaten suchen“, im Training „Im Freien“ anhaken. Wind und Temperatur werden automatisch ergänzt (Open-Meteo) oder von Hand eingetragen. Die Analyse zeigt die Leistung nach Wetter.
+- **Visierungs-Tagebuch:** Auf der Seite einer Waffe je Distanz Höhe, Seite und Optik festhalten.
+- **Mehrere Scheiben auf einem Foto:** „Scheiben pro Foto“ wählen (z. B. 5 × 2). Das Foto wird gleichmäßig geteilt, jede Scheibe ergibt eine Serie.
+- **Lernende Erkennung:** Korrekturen der Ringlage/-größe im Serien-Editor werden je Scheibentyp gemerkt und ab 3 Korrekturen automatisch angewendet.
+
+## Konto, Datenschutz & Sprache
+
+- **Sprache:** Konto → Sprache (automatisch, Deutsch, Englisch).
+- **Passkeys:** Konto → „Passkey hinzufügen“, danach auf der Anmeldeseite „Mit Passkey anmelden“.
+- **Meine Daten exportieren:** ZIP mit allen Einträgen, Schießbuch, Fotos und Dokumenten.
+- **Konto löschen:** löscht alle eigenen Daten endgültig (der letzte Administrator kann sich nicht selbst löschen).
+
 ## Dokumente, Ladedaten & Kosten
 
 - **Dokumente:** Auf der Seite einer Waffe lassen sich Rechnung, WBK-Scan, Herstellerschussbild oder Anleitung hochladen (max. 10 MB). Sie werden verschlüsselt gespeichert.
@@ -79,6 +113,10 @@ Wird ein Stand später geändert, werden die zugehörigen Einträge angepasst.
 ## Analyse & Dashboard
 
 **Bedürfnis-Ampel:** zeigt für die letzten 12 Monate, an wie vielen Tagen trainiert wurde (Ziel 18) und in wie vielen Monaten (Ziel 12), gesamt und getrennt nach Kurz- und Langwaffe. Grün = eine der beiden Bedingungen erfüllt. Die Anzeige dient nur der Orientierung; maßgeblich sind Verband und Behörde.
+
+**Bedürfnis-Nachweis:** Die Knöpfe unter der Ampel erzeugen ein PDF der letzten 12 Monate mit Bestätigungsspalte je Termin.
+
+**Vergleich:** Analyse → „Vergleichen“ stellt zwei Auswahlen mit Trefferbild, Schnitt und Streuung gegenüber.
 
 **Munitionskosten:** Verbrauch × Preis pro Schuss für eigene Munition, pro Monat, seit Jahresbeginn und für 12 Monate.
 

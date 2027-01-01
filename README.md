@@ -8,7 +8,7 @@
 
 **Das selbst gehostete Schießbuch mit automatischer Trefferauswertung.**
 
-[![Version](https://img.shields.io/badge/version-3.1.0-1d3557)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.0.0-1d3557)](CHANGELOG.md)
 [![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-2a9d8f)](LICENSE)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](#-schnellstart)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](requirements.txt)
@@ -33,6 +33,14 @@
 🔐 Benutzerverwaltung, MFA, SSO (OIDC), Passwort-Reset per E-Mail, Registrierung mit **AGB-Zustimmung**<br>
 💾 Backup & Restore per Knopfdruck und **automatisch** (lokal + WebDAV)<br>
 🩺 Healthcheck und Prometheus-Metriken<br>
+🎖️ **Disziplinen**, persönliche **Bestwerte** und **Ziele** mit Fortschritt<br>
+👥 **Gruppen & Mannschaften** mit Trainer-Ansicht und Rangliste<br>
+📅 **Kalender** mit iCal-Abo für Outlook und Handy, **Erinnerungen** per E-Mail<br>
+🌦️ **Wetterdaten** für Außenstände und Auswertung nach Wind/Temperatur<br>
+⚖️ **Vergleichsansicht** (z. B. Laborierung A gegen B), **Visierungs-Tagebuch**<br>
+🧠 Trefferkennung **lernt aus Korrekturen**, Mehrfachscheiben-Fotos werden automatisch geteilt<br>
+🔑 **Passkeys**, Audit-Protokoll, **Datenexport** und Selbstlöschung (DSGVO), verschlüsselte Backups<br>
+🇬🇧 Oberfläche auf Deutsch oder Englisch<br>
 🔌 REST-API mit Tokens für eigene Apps
 
 <p align="center">
@@ -96,6 +104,14 @@ Backups per Knopfdruck. Läuft auf dem NAS, dem Proxmox-Host oder dem Vereinsser
     <td><img src="doc/images/ranges.png" alt="Schießstände"><br><sub><b>Schießstände:</b> Name, Adresse, Stand-ID und max. Distanz für das Schießbuch</sub></td>
   </tr>
   <tr>
+    <td><img src="doc/images/goals.png" alt="Ziele & Bestwerte"><br><sub><b>Ziele & Bestwerte:</b> Fortschritt je Ziel, Bestwerte je Disziplin und Waffe</sub></td>
+    <td><img src="doc/images/compare.png" alt="Vergleich"><br><sub><b>Vergleich:</b> zwei Zeiträume, Waffen oder Laborierungen nebeneinander</sub></td>
+  </tr>
+  <tr>
+    <td><img src="doc/images/calendar.png" alt="Kalender"><br><sub><b>Kalender:</b> Termine mit iCal-Abo für Outlook und Handy</sub></td>
+    <td><img src="doc/images/settings-more.png" alt="Konto"><br><sub><b>Konto:</b> Sprache, Erinnerungen, Passkeys, Datenexport</sub></td>
+  </tr>
+  <tr>
     <td><img src="doc/images/ammo-reload.png" alt="Ladedaten"><br><sub><b>Wiederlader-Modus:</b> Pulver, Ladung, Zündhütchen, OAL und Preis pro Schuss</sub></td>
     <td><img src="doc/images/terms-gate.png" alt="AGB"><br><sub><b>AGB-Zustimmung:</b> bei Registrierung und nach jeder neuen Fassung</sub></td>
   </tr>
@@ -119,16 +135,20 @@ Backups per Knopfdruck. Läuft auf dem NAS, dem Proxmox-Host oder dem Vereinsser
 
 | Bereich | Was VisioX kann |
 |---|---|
-| **Trefferauswertung** | Automatische Erkennung von Spiegel, Perspektive und Treffern · ganze Ringe oder Zehntel · Innenzehner · Handkorrektur · digitalisierte Scheibe als SVG |
+| **Trefferauswertung** | Lernt aus Kalibrier-Korrekturen je Scheibentyp · Fotos mit mehreren Scheiben (Streifen, 2×2, 5×2) werden geteilt · Automatische Erkennung von Spiegel, Perspektive und Treffern · ganze Ringe oder Zehntel · Innenzehner · Handkorrektur · digitalisierte Scheibe als SVG |
 | **Schießbuch** | Training / Vereinsabend / Wettkampf mit Veranstaltung · Distanz, KW/LW, Waffe, Munition · Notizen pro Durchgang · Export als PDF & CSV |
 | **Waffen** | Vorlagen für neue Trainings · Gesamtschusszähler · „Schuss seit Reinigung“ mit Schwellenwert · Reinigungs- und Wartungshistorie · Seriennummer, Kaufdatum, Optik, Zubehör |
 | **Munition** | Lagerbestand · automatischer Abzug (abschaltbar bei Vereinsmunition) · Losnummer · Mindestbestand-Warnung · Buchungsverlauf · Preis pro Schuss · Ladedaten für Wiederlader (Pulver, Ladung, Zündhütchen, OAL, Hülse) |
+| **Disziplinen & Ziele** | 8 Vorlagen (LG/LP 40/60, KK liegend, KK 3×20, Sportpistole, Pistole 50 m) + eigene · Bestwerte je Disziplin/Waffe mit Hinweis „Neuer Bestwert“ · Ziele (Ø, Bestergebnis, Anzahl Trainings/Schuss) mit Frist |
+| **Gruppen** | Mannschaften/Vereinsgruppen · Einladung mit Zustimmung · Rangliste je Disziplin · Trainer sieht Ergebnisse der Mitglieder |
+| **Kalender & Erinnerungen** | Termine · iCal-Abo · tägliche E-Mail bei fälliger Reinigung, Mindestbestand, Bedürfnis-Ampel oder anstehenden Terminen |
+| **Wetter** | Open-Meteo (ohne API-Key) über Stand-Koordinaten · Wind/Temperatur manuell möglich · Leistung nach Wetter |
 | **Schießstände** | Name, Adresse, Stand-ID, max. Distanz · Auswahl im Training · landet automatisch im Schießbuch |
 | **Dokumenten-Tresor** | Dateien pro Waffe (Rechnung, WBK-Scan, Schussbild, Anleitung) · verschlüsselt gespeichert (Fernet/AES) · max. 10 MB je Datei |
-| **Analyse** | Bedürfnis-Ampel (12/18-Regel, KW/LW getrennt) · Munitionskosten pro Monat/Jahr · Anpassbares Dashboard · Leistungsverlauf · Ringverteilung · Leistung nach Waffe, Distanz, Art · Heatmap · Streukreis & mittlerer Radius in mm/MOA |
+| **Analyse** | Vergleichsansicht A/B · Bedürfnis-Ampel mit PDF-Nachweis · (12/18-Regel, KW/LW getrennt) · Munitionskosten pro Monat/Jahr · Anpassbares Dashboard · Leistungsverlauf · Ringverteilung · Leistung nach Waffe, Distanz, Art · Heatmap · Streukreis & mittlerer Radius in mm/MOA |
 | **Rechtliches** | Selbstregistrierung (optional mit Admin-Freischaltung) · AGB-Zustimmung mit Fassung und Zeitpunkt · Vorlagen für AGB, Datenschutzhinweise und Impressum · neue Fassung erfordert erneute Zustimmung |
-| **Sicherheit** | Lokale Konten mit scrypt · TOTP-MFA mit Wiederherstellungscodes · SSO per OIDC · Login-Sperre · Passwort-Reset per E-Mail |
-| **Administration** | Benutzerverwaltung · Sperren aufheben · MFA zurücksetzen · SMTP-Einstellungen mit Test-Mail · Backup & Restore als ZIP · geplante Backups mit Rotation und WebDAV-Upload |
+| **Sicherheit** | Passkeys (WebAuthn) · Audit-Protokoll · Datenexport & Selbstlöschung · Lokale Konten mit scrypt · TOTP-MFA mit Wiederherstellungscodes · SSO per OIDC · Login-Sperre · Passwort-Reset per E-Mail |
+| **Administration** | Benutzerverwaltung · Sperren aufheben · MFA zurücksetzen · SMTP-Einstellungen mit Test-Mail · Backup & Restore als ZIP · geplante Backups mit Rotation und WebDAV-Upload · AES-256-Verschlüsselung der Backups · Audit-Protokoll |
 | **Technik** | Ein Container · SQLite · PWA mit Offline-Warteschlange · REST-API + OpenAPI-Doku · API-Tokens mit Ablaufdatum · `/healthz` · `/metrics` (Prometheus) · Images für amd64 und arm64 |
 
 Unterstützte Scheiben: **Luftgewehr 10 m · Luftpistole 10 m · KK-Gewehr 50 m · Pistole 25 m / 50 m**. Weitere lassen sich einfach ergänzen.
@@ -206,8 +226,7 @@ services:
 - [ ] Native Mobile-App über die vorhandene API
 - [ ] S3 als weiteres Backup-Ziel
 - [ ] Weitere Scheiben (z. B. BDS, Laufende Scheibe, Zimmerstutzen)
-- [ ] Englische Oberfläche
-- [ ] Mannschafts- und Vereinsauswertungen
+- [ ] Push-Benachrichtigungen aufs Handy
 - [ ] Import von Ergebnissen elektronischer Trefferanlagen
 
 Ideen und Wünsche gerne als [Issue](../../issues/new/choose).

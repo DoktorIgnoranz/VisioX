@@ -85,6 +85,7 @@ E-Mail: {email}{phone_line}
 
 ## 3. Zwecke und Rechtsgrundlagen
 - Bereitstellung des Dienstes und Verwaltung des Kontos: Art. 6 Abs. 1 lit. b DSGVO (Vertrag).
+- Erinnerungen per E-Mail (nur wenn vom Nutzer eingeschaltet) und gemeinsame Gruppen (nur nach Annahme der Einladung; Trainer sehen dann die Ergebnisse der Mitglieder): Art. 6 Abs. 1 lit. b DSGVO.
 - Sicherheit des Dienstes, Missbrauchsabwehr und Datensicherungen: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einem sicheren und stabilen Betrieb).
 - Nachweis der AGB-Zustimmung: Art. 6 Abs. 1 lit. b und f DSGVO.
 
@@ -92,13 +93,13 @@ E-Mail: {email}{phone_line}
 Es wird ausschließlich ein technisch notwendiges Sitzungs-Cookie verwendet. Für die Offline-Funktion und das Farbschema speichert die App Daten lokal im Browser. Dies ist für den ausdrücklich gewünschten Dienst unbedingt erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG). Es gibt kein Tracking, keine Werbung und keine Analyse-Dienste.
 
 ## 5. Empfänger
-Daten werden nicht verkauft und nicht zu Werbezwecken weitergegeben. Empfänger können sein: der Hosting-Dienstleister, ein E-Mail-Dienstleister für Systemnachrichten (z. B. Passwort-Reset) und, falls genutzt, der SSO-Identitätsanbieter. Mit Auftragsverarbeitern werden die erforderlichen Verträge nach Art. 28 DSGVO geschlossen.
+Daten werden nicht verkauft und nicht zu Werbezwecken weitergegeben. Für Wetterdaten zu Trainings im Freien werden die Koordinaten des Schießstands und das Datum (ohne Bezug zur Person) an Open-Meteo übermittelt. Empfänger können sein: der Hosting-Dienstleister, ein E-Mail-Dienstleister für Systemnachrichten (z. B. Passwort-Reset) und, falls genutzt, der SSO-Identitätsanbieter. Mit Auftragsverarbeitern werden die erforderlichen Verträge nach Art. 28 DSGVO geschlossen.
 
 ## 6. Speicherdauer
 Daten werden gespeichert, solange das Konto besteht. Nach Löschung des Kontos werden die Daten entfernt; in Datensicherungen verbleiben sie bis zum Ablauf des Sicherungszyklus.
 
 ## 7. Ihre Rechte
-Sie haben das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch gegen Verarbeitungen auf Grundlage berechtigter Interessen (Art. 21). Außerdem können Sie sich bei einer Datenschutz-Aufsichtsbehörde beschweren (Art. 77 DSGVO){supervisory}.
+Über „Konto → Meine Daten exportieren“ können Sie alle Daten selbst herunterladen und unter „Konto löschen“ Ihr Konto selbst entfernen. Sie haben das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch gegen Verarbeitungen auf Grundlage berechtigter Interessen (Art. 21). Außerdem können Sie sich bei einer Datenschutz-Aufsichtsbehörde beschweren (Art. 77 DSGVO){supervisory}.
 
 ## 8. Sicherheit
 Die Übertragung erfolgt verschlüsselt (HTTPS). Passwörter werden nur als Hash gespeichert, Dokumente verschlüsselt abgelegt. Eine Zwei-Faktor-Anmeldung steht zur Verfügung.

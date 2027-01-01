@@ -128,6 +128,11 @@ class SetupIn(BaseModel):
     email: str | None = Field(None, max_length=200)
 
 
+def _passkeys_ok() -> bool:
+    from .features import passkeys_available
+    return passkeys_available()
+
+
 @router.get("/api/auth/status")
 def auth_status(db=Depends(get_db)):
     return {"mode": settings.AUTH_MODE, "local": settings.AUTH_MODE == "app" and settings.LOCAL_LOGIN,
@@ -135,6 +140,7 @@ def auth_status(db=Depends(get_db)):
             "setup_required": settings.AUTH_MODE == "app" and settings.LOCAL_LOGIN and _no_admin(db),
             "require_mfa": settings.REQUIRE_MFA,
             "forgot": settings.AUTH_MODE == "app" and settings.LOCAL_LOGIN and mail_configured(db),
+            "passkeys": _passkeys_ok(),
             "registration": settings.AUTH_MODE == "app" and settings.LOCAL_LOGIN
             and get_setting(db, "registration_open", "0") == "1"}
 

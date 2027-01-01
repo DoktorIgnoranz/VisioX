@@ -36,6 +36,15 @@ Tokens funktionieren unabhängig von MFA und SSO und können jederzeit widerrufe
 | GET | `/api/legal` | AGB, Datenschutz, Impressum (ohne Anmeldung) |
 | POST | `/api/legal/accept` | Aktuelle AGB-Fassung akzeptieren (nötig bei Antwort `403 TERMS_REQUIRED`) |
 | POST | `/api/auth/register` | Registrierung (wenn freigeschaltet), `accept_terms: true` erforderlich |
+| GET/POST/PATCH/DELETE | `/api/disciplines` | Disziplinen; im Training `discipline_id` |
+| GET | `/api/bests` · `/api/trainings/{id}/records` | Bestwerte |
+| GET/POST/DELETE | `/api/goals` | Ziele mit Fortschritt |
+| GET/POST | `/api/groups` | Gruppen; `/invite`, `/accept`, `/overview`, `/members/{uid}/trainings` |
+| GET/POST/PATCH/DELETE | `/api/events` | Termine; iCal unter `/api/calendar/{token}.ics` |
+| GET/POST/DELETE | `/api/weapons/{id}/sights` | Visierungs-Tagebuch |
+| GET/PUT | `/api/account/preferences` | Sprache, Erinnerungen |
+| GET · POST | `/api/account/export` · `/api/account/delete` | Datenexport · Konto löschen |
+| GET | `/api/admin/audit` | Audit-Protokoll |
 | GET | `/healthz` · `/metrics` | Healthcheck · Prometheus-Metriken (Bearer `METRICS_TOKEN`) |
 | GET | `/api/export/logbook.pdf` | Schießbuch als PDF (`signature=footer\|row\|none`), CSV über `logbook.csv` |
 

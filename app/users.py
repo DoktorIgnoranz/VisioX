@@ -29,6 +29,7 @@ def me(db=Depends(get_db), user=Depends(current_user)):
     out["oidc"] = settings.OIDC_ENABLED
     out["require_mfa"] = settings.REQUIRE_MFA
     from . import legal
+    out["lang"] = user.get("lang") or "auto"
     out["terms_required"] = bool(legal.terms_required(db) and user.get("terms_version") != legal.terms_version(db))
     out["mfa_setup_required"] = bool(settings.REQUIRE_MFA and user["password_hash"] and not user["totp_enabled"])
     return out

@@ -9,7 +9,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
@@ -22,7 +22,7 @@ from .security import throttle
 
 router = APIRouter()
 IMG_DIR = settings.DATA_DIR / "images"
-APP_VERSION = "3.1.0"
+APP_VERSION = "4.0.0"
 
 
 # ------------------------------------------------------------------ E-Mail
@@ -138,23 +138,42 @@ def build_backup(zpath: Path):
 
 
 @router.get("/api/admin/backup")
-def backup(admin=Depends(admin_user)):
+def backup(db=Depends(get_db), admin=Depends(admin_user)):
     tmpdir = Path(tempfile.mkdtemp(prefix="vx-backup-"))
     name = time.strftime("visiox-backup-%Y%m%d-%H%M%S.zip")
     zpath = tmpdir / name
     build_backup(zpath)
+    from .mailer import get_setting
+    pw = get_setting(db, "backup_password", "")
+    if pw:  # mit gesetztem Backup-Passwort wird auch der Download verschlüsselt
+        from .features import encrypt_file
+        enc = tmpdir / (name + ".enc")
+        encrypt_file(zpath, enc, pw)
+        zpath.unlink()
+        zpath, name = enc, name + ".enc"
     return FileResponse(zpath, media_type="application/zip", filename=name,
                         background=BackgroundTask(shutil.rmtree, tmpdir, ignore_errors=True))
 
 
 @router.post("/api/admin/restore")
-def restore(file: UploadFile = File(...), admin=Depends(admin_user)):
+def restore(file: UploadFile = File(...), password: str | None = Form(None), admin=Depends(admin_user)):
     """Stellt Datenbank und Bilder aus einem VisioX-Backup wieder her (ersetzt alle aktuellen Daten!)."""
     tmpdir = Path(tempfile.mkdtemp(prefix="vx-restore-"))
     try:
         zpath = tmpdir / "upload.zip"
         with open(zpath, "wb") as out:
             shutil.copyfileobj(file.file, out, 1024 * 1024)
+        from .features import decrypt_file, is_encrypted
+        if is_encrypted(zpath):
+            if not password:
+                raise HTTPException(400, "Das Backup ist verschlüsselt – bitte das Backup-Passwort angeben")
+            plain = tmpdir / "plain.zip"
+            try:
+                decrypt_file(zpath, plain, password)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+            zpath.unlink()
+            zpath = plain
         try:
             z = zipfile.ZipFile(zpath)
         except zipfile.BadZipFile:

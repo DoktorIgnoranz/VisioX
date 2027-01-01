@@ -1,8 +1,8 @@
 /* VisioX Service Worker: App-Shell offline verfügbar, API-Daten network-first mit Fallback auf den letzten Stand */
-const SHELL_CACHE = "visiox-shell-v4";
+const SHELL_CACHE = "visiox-shell-v5";
 const API_CACHE = "visiox-api-v1";
-const SHELL = ["/", "/index.html", "/app.js", "/style.css", "/icon.svg", "/icon-192.png", "/manifest.webmanifest"];
-const NO_CACHE = ["/api/auth", "/api/admin", "/api/export", "/api/tokens", "/api/legal", "/api/weapon-docs", "/metrics"];
+const SHELL = ["/", "/index.html", "/app.js", "/features.js", "/i18n.js", "/style.css", "/icon.svg", "/icon-192.png", "/manifest.webmanifest"];
+const NO_CACHE = ["/api/auth", "/api/admin", "/api/export", "/api/tokens", "/api/legal", "/api/weapon-docs", "/metrics", "/api/calendar", "/api/account/export"];
 
 self.addEventListener("install", e => { e.waitUntil(caches.open(SHELL_CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => {

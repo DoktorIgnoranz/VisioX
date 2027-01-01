@@ -8,7 +8,7 @@
 
 **The self-hosted shooting logbook with automatic target scoring.**
 
-[![Version](https://img.shields.io/badge/version-3.1.0-1d3557)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.0.0-1d3557)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2a9d8f)](LICENSE)
 [![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](#-quick-start)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](requirements.txt)
@@ -33,12 +33,20 @@
 🔐 User management, MFA, SSO (OIDC), password reset via e-mail, sign-up with **terms acceptance**<br>
 💾 Backup & restore on demand and **scheduled** (local + WebDAV)<br>
 🩺 Health check and Prometheus metrics<br>
+🎖️ **Disciplines**, personal **bests** and **goals** with progress<br>
+👥 **Groups & teams** with coach view and ranking<br>
+📅 **Calendar** with iCal subscription, **e-mail reminders**<br>
+🌦️ **Weather data** for outdoor ranges, performance by wind/temperature<br>
+⚖️ **Comparison view** (e.g. load A vs. B), **sight log**<br>
+🧠 Hit detection **learns from your corrections**, multi-target photos are split automatically<br>
+🔑 **Passkeys**, audit log, **data export** and self-service account deletion (GDPR), encrypted backups<br>
+🇬🇧 User interface in German or English<br>
 🔌 REST API with personal access tokens
 
-<p align="center"><img src="doc/images/dashboard.png" alt="VisioX dashboard" width="900"></p>
+<p align="center"><img src="doc/images/dashboard-en.png" alt="VisioX dashboard" width="900"></p>
 
 > [!NOTE]
-> The user interface is currently available in German. An English UI is on the roadmap.
+> The user interface is available in German and English (Account → Language). PDFs, e-mails and legal texts are German.
 
 ## 💡 Why does this project exist?
 
@@ -66,6 +74,10 @@ Logbook, statistics, round counter and ammo stock are updated automatically. No 
     <td><img src="doc/images/weapon.png" alt="Firearm"><br><sub><b>Firearm:</b> matching ammo, round counter and cleaning interval</sub></td>
   </tr>
   <tr>
+    <td><img src="doc/images/goals.png" alt="Goals"><br><sub><b>Goals & bests</b> (German UI)</sub></td>
+    <td><img src="doc/images/compare.png" alt="Comparison"><br><sub><b>Comparison</b> of two periods, firearms or loads</sub></td>
+  </tr>
+  <tr>
     <td><img src="doc/images/ammo-reload.png" alt="Load data"><br><sub><b>Reloader mode:</b> powder, charge, primer, OAL and price per round</sub></td>
     <td><img src="doc/images/logbook-pdf.png" alt="Logbook PDF"><br><sub><b>Logbook export:</b> PDF with monthly overview and signature field</sub></td>
   </tr>
@@ -87,10 +99,14 @@ More screenshots in the [German README](README.md#-einblicke). All screenshots s
 | **Logbook** | Training / club evening / competition with event name · distance, handgun/long gun, firearm, ammo, range · notes per series · PDF & CSV export |
 | **Firearms** | Templates for new sessions · total round counter · rounds since cleaning with threshold · care history · serial number, purchase date, optics, accessories · encrypted document vault |
 | **Ammunition** | Stock · automatic deduction (can be disabled for club ammo) · lot number · minimum stock warning · booking history · price per round · load data for reloaders |
+| **Disciplines & goals** | 8 presets + custom · bests per discipline/firearm · goals with deadline |
+| **Groups** | Teams with consent-based invitations · ranking · coach sees members' results |
+| **Calendar & reminders** | Events · iCal feed · daily e-mail for cleaning, low stock, requirement status, upcoming events |
+| **Weather** | Open-Meteo via range coordinates (no API key) · manual wind/temperature · performance by weather |
 | **Ranges** | Name, address, range ID, max. distance · selectable per session · written into the logbook |
 | **Analysis** | Requirement status (12/18 rule) · ammo costs per month/year · customizable dashboard · trend · ring distribution · heatmap · group size in mm/MOA |
 | **Legal** | Optional self sign-up (with admin approval) · terms acceptance stored with version and timestamp · templates for terms, privacy notice and imprint (German law) |
-| **Security** | Local accounts (scrypt) · TOTP MFA with recovery codes · SSO via OIDC · login throttling · password reset via e-mail |
+| **Security** | Passkeys (WebAuthn) · audit log · data export & self-deletion · local accounts (scrypt) · TOTP MFA with recovery codes · SSO via OIDC · login throttling · password reset via e-mail |
 | **Administration** | User management · unlock · reset MFA · SMTP settings with test mail · backup & restore · scheduled backups with rotation and WebDAV upload |
 | **Tech** | One container · SQLite · PWA with offline queue · REST API + OpenAPI · API tokens with expiry · `/healthz` · `/metrics` (Prometheus) · amd64 and arm64 images |
 
@@ -157,8 +173,7 @@ services:
 
 - [ ] Native mobile app using the existing API
 - [ ] More targets (e.g. BDS, running target)
-- [ ] English user interface
-- [ ] Team and club statistics
+- [ ] Push notifications
 - [ ] Import from electronic scoring systems
 - [ ] S3 as an additional backup target
 

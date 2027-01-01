@@ -25,6 +25,8 @@ Die Konfiguration erfolgt über die Datei `.env`. E-Mail-Einstellungen werden in
 | `SESSION_DAYS` | Gültigkeit einer Anmeldung in Tagen | `30` |
 | `MAX_UPLOAD_MB` | Maximale Bildgröße | `15` |
 | `VAULT_KEY` | Schlüssel für den Dokumenten-Tresor (Fernet). Leer = automatisch erzeugt und mitgesichert | – |
+| `WEATHER` | Wetterdaten über Open-Meteo abrufen (`false` = keine externen Abfragen) | `true` |
+| `TZ` | Zeitzone für geplante Backups und Erinnerungen | `UTC` |
 | `METRICS_TOKEN` | Aktiviert `/metrics` für Prometheus (Abruf mit `Authorization: Bearer <Token>`) | – (aus) |
 
 ## SSO (OpenID Connect)
@@ -79,3 +81,14 @@ Unter **Admin → Rechtliches & Registrierung**:
 Dateien pro Waffe werden mit Fernet (AES-128-CBC + HMAC-SHA256) verschlüsselt unter `/data/vault/` gespeichert.
 Ohne `VAULT_KEY` erzeugt VisioX den Schlüssel `/data/vault.key` selbst und nimmt ihn ins Backup auf.
 Wer Backups ohne Schlüssel möchte, setzt `VAULT_KEY` – dann den Schlüssel unbedingt getrennt aufbewahren, sonst sind die Dokumente nach einer Wiederherstellung nicht mehr lesbar.
+
+## Passkeys
+
+Passkeys funktionieren nur über **HTTPS** (oder `localhost`) und nur, wenn `BASE_URL` genau der Adresse im Browser entspricht –
+der Passkey wird an diese Domain gebunden. Nach einem Domainwechsel müssen Passkeys neu angelegt werden.
+Ein Passkey ersetzt bei der Anmeldung Passwort und MFA.
+
+## Erinnerungen
+
+Setzen einen eingerichteten E-Mail-Versand voraus. Jeder Benutzer schaltet sie unter **Konto** selbst ein.
+VisioX prüft einmal täglich ab 8 Uhr und sendet höchstens eine Sammel-Mail. Ein Hinweis wird erst erneut gemeldet, wenn er zwischendurch erledigt war.
