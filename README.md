@@ -1,153 +1,220 @@
+<div align="center">
+
+<img src="static/icon.svg" alt="VisioX" width="96">
+
 # VisioX
 
-Selbst gehostete Web-App zum Erfassen und Auswerten von Schießtrainings – ein einzelner
-Docker-Container mit SQLite, ohne externe Datenbank.
+🌐 **Sprachen:** Deutsch · [English](README.en.md)
 
-## Funktionen
+**Das selbst gehostete Schießbuch mit automatischer Trefferauswertung.**
 
-- **Benutzerverwaltung**: lokale Konten mit Passwort, Rollen (Admin/Benutzer), Aktivieren/Deaktivieren,
-  Passwort-Reset mit Wechselpflicht, MFA-Reset, Löschen
-- **MFA**: TOTP per Authenticator-App (QR-Code) inkl. 10 Wiederherstellungscodes; optional für alle Pflicht
-- **SSO** per OpenID Connect (Entra ID, Authentik, Keycloak …) – zusätzlich oder statt lokaler Anmeldung
-- **Dashboard, frei anpassbar**: Widgets hinzufügen/entfernen, sortieren, Breite ändern – wird pro Benutzer gespeichert
-  (Kennzahlen, Leistungsverlauf mit gleitendem Durchschnitt, Trainings/Schuss pro Monat, Wochentage,
-  Ringverteilung, Leistung nach Waffe/Distanz/KW-LW/Scheibe, Munitionsbestand, letzte Trainings)
-- **Ergebnisse** mit Distanz, Munition, Kurz-/Langwaffe (KW/LW) und Waffe – filterbar nach all diesen Kriterien
-- **Waffen** als Vorlagen (Art, Kaliber, Standard-Scheibe, -Distanz …) – auf der Waffenseite wird nur die
-  passende Munition mit Lagerbestand angezeigt
-- **Munitionslager** mit Bestand, Warnschwelle, Zu-/Abgängen, Buchungshistorie und Abbuchung des Verbrauchs aus Trainings
-- **Foto-Upload pro Serie** mit automatischer Trefferkennung, Ringwertung (ganz/Zehntel), manueller Korrektur
-  und digitalisierter Scheibe (SVG)
-- **Dark Mode** (automatisch oder manuell), mobil nutzbar (PWA), REST-API mit API-Tokens (`/api/docs`)
+[![Version](https://img.shields.io/badge/version-3.0.0-1d3557)](CHANGELOG.md)
+[![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-2a9d8f)](LICENSE)
+[![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](#-schnellstart)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](requirements.txt)
+[![RAM](https://img.shields.io/badge/RAM-ab%20384%20MB-e76f51)](doc/installation.md#ressourcen)
+[![PWA](https://img.shields.io/badge/PWA-offline%20f%C3%A4hig-5A0FC8)](doc/benutzerhandbuch.md#offline-nutzung)
 
-### Neu in Version 3
+</div>
 
-- **Schießbuch-Export** als PDF (mit Bestätigungsfeld oder Unterschriftenspalte je Eintrag) und CSV – für beliebige Zeiträume und Filter
-- **Art des Termins**: Training, Vereinsabend oder Wettkampf inkl. Veranstaltung/Schießstand – auch als Filter
-- **Notizen & Bedingungen pro Durchgang** (Visierung, Wind, Licht …) und **Zehntelwertung pro Durchgang umschaltbar**
-- **Automatischer Munitionsabzug** (abschaltbar bei Fremd-/Vereinsmunition), **Losnummern**, Mindestbestand-Warnung
-- **Schusszähler & Reinigungshinweis** je Waffe, Reinigungs-/Wartungshistorie, Kaufdatum, Optik, Zubehör
-- **Streukreis in mm und MOA**, mittlerer Radius, **Analyse mit Ghost-Target/Heatmap** je Waffe, Munition, Disziplin
-- **Offline-Modus**: Trainings, Fotos und Ergebnisse werden ohne Netz lokal gespeichert und später automatisch synchronisiert
-- **Passwort vergessen** per E-Mail, **SMTP-Einstellungen im Admin-Bereich** inkl. Test-Mail
-- **Admin-Hilfen**: Passwort setzen, Reset-Mail senden, Login-Sperre aufheben, MFA zurücksetzen, Benutzer löschen
-- **Backup & Restore** (Datenbank + Bilder als ZIP) im Admin-Bereich
-- API-Tokens mit optionalem Ablaufdatum
+🎯 Zielscheiben fotografieren und Ringe automatisch zählen lassen<br>
+✏️ Treffer im Editor korrigieren, Zehntelwertung pro Durchgang<br>
+📒 Digitales Schießbuch mit **PDF-Export** für den Bedürfnisnachweis<br>
+🏆 Training, Vereinsabend und Wettkampf unterscheiden<br>
+🔫 Waffen mit **Schusszähler** und Reinigungshinweis verwalten<br>
+📦 Munitionslager mit **automatischem Abzug**, Losnummern und Mindestbestand<br>
+🔥 **Ghost-Target & Heatmap**: Sehen, ob du konstant „links-tief“ abziehst<br>
+📏 Streukreis in mm und MOA<br>
+📊 Frei anpassbares Dashboard<br>
+📴 Offline-Erfassung im Schießkeller, Synchronisierung bei Empfang<br>
+🔐 Benutzerverwaltung, MFA, SSO (OIDC), Passwort-Reset per E-Mail<br>
+💾 Backup & Restore per Knopfdruck<br>
+🔌 REST-API mit Tokens für eigene Apps
 
-## Schnellstart
+<p align="center">
+  <img src="doc/images/dashboard.png" alt="VisioX Dashboard" width="900">
+</p>
+
+---
+
+## 💡 Warum gibt es dieses Projekt?
+
+Wer regelmäßig schießt, kennt das:
+
+- Ergebnisse landen auf Papierzetteln, in Notiz-Apps oder gar nicht
+- Das Schießbuch für den Bedürfnisnachweis wird kurz vor dem Termin mühsam zusammengesucht
+- Niemand weiß genau, wie viele Schuss die Waffe seit der letzten Reinigung hatte
+- Die Munition ist leer, wenn man sie braucht
+- Ob man sich wirklich verbessert, bleibt ein Bauchgefühl
+
+VisioX macht daraus einen einfachen Ablauf: **Scheibe fotografieren, Ergebnis prüfen, fertig.**
+Alles andere (Schießbuch, Statistik, Schusszähler, Munitionsbestand) entsteht automatisch.
+
+Keine Cloud. Kein Abo. Deine Daten bleiben auf deinem Server.
+
+## 👥 Für wen ist VisioX?
+
+### 🎯 Sportschützen, die besser werden wollen
+Jede Serie wird digitalisiert. Verlauf, Ringverteilung, Streukreis und die Heatmap über Wochen zeigen,
+woran du wirklich arbeiten musst: Visierung, Abzug oder Konstanz.
+
+👉 *Stell es dir vor wie „ein Trainingstagebuch, das selbst mitrechnet“.*
+
+### 📒 Schützen mit Waffenbesitzkarte
+Jeder Termin wird sauber mit Datum, Waffe, Kaliber, Disziplin und Art erfasst. Der Export als PDF liefert ein
+übersichtliches Schießbuch mit Monatsübersicht und Feld für Unterschrift und Vereinsstempel.
+
+👉 *Stell es dir vor wie „das Schießbuch, das nie vergessen wird“.*
+
+### 🏠 Selfhoster & Vereine
+Ein Docker-Container, SQLite, wenig Ressourcen. Mehrere Benutzer, MFA, SSO über Entra ID, Authentik oder Keycloak,
+Backups per Knopfdruck. Läuft auf dem NAS, dem Proxmox-Host oder dem Vereinsserver.
+
+👉 *Stell es dir vor wie „eine Schießsport-App, die dir gehört“.*
+
+## 📸 Einblicke
+
+<table>
+  <tr>
+    <td width="50%"><img src="doc/images/dashboard.png" alt="Dashboard"><br><sub><b>Dashboard:</b> frei anordbare Kacheln mit Leistungsverlauf, Ringverteilung und Trainingshäufigkeit</sub></td>
+    <td width="50%"><img src="doc/images/dashboard-dark.png" alt="Dark Mode"><br><sub><b>Dark Mode:</b> automatisch nach Systemeinstellung oder manuell</sub></td>
+  </tr>
+  <tr>
+    <td><img src="doc/images/series-editor.png" alt="Serien-Editor"><br><sub><b>Serien-Editor:</b> erkannte Treffer auf dem Foto, Ringwertung, Streukreis und Notizen</sub></td>
+    <td><img src="doc/images/analysis.png" alt="Analyse"><br><sub><b>Ghost-Target & Heatmap:</b> alle Treffer einer Waffe übereinandergelegt</sub></td>
+  </tr>
+  <tr>
+    <td><img src="doc/images/results.png" alt="Ergebnisse"><br><sub><b>Ergebnisse:</b> filtern nach Waffe, Distanz, Munition, KW/LW und Art</sub></td>
+    <td><img src="doc/images/weapon.png" alt="Waffe"><br><sub><b>Waffe:</b> passende Munition, Schusszähler und Reinigungsintervall</sub></td>
+  </tr>
+  <tr>
+    <td><img src="doc/images/ammo.png" alt="Munition"><br><sub><b>Munitionslager:</b> Bestand, Losnummern und Mindestbestand-Warnung</sub></td>
+    <td><img src="doc/images/logbook-pdf.png" alt="Schießbuch PDF"><br><sub><b>Schießbuch-Export:</b> PDF mit Monatsübersicht und Bestätigungsfeld</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="doc/images/mobile-dashboard.png" alt="Dashboard mobil" width="230">
+  <img src="doc/images/mobile-training.png" alt="Training mobil" width="230">
+  <img src="doc/images/mobile-login.png" alt="Login mobil" width="230"><br>
+  <sub><b>Mobil:</b> als App installierbar, Erfassung auch offline am Schießstand</sub>
+</p>
+
+> [!NOTE]
+> Die Screenshots stammen aus einer Demo-Installation mit Beispieldaten.
+
+## ✨ Funktionen
+
+| Bereich | Was VisioX kann |
+|---|---|
+| **Trefferauswertung** | Automatische Erkennung von Spiegel, Perspektive und Treffern · ganze Ringe oder Zehntel · Innenzehner · Handkorrektur · digitalisierte Scheibe als SVG |
+| **Schießbuch** | Training / Vereinsabend / Wettkampf mit Veranstaltung · Distanz, KW/LW, Waffe, Munition · Notizen pro Durchgang · Export als PDF & CSV |
+| **Waffen** | Vorlagen für neue Trainings · Gesamtschusszähler · „Schuss seit Reinigung“ mit Schwellenwert · Reinigungs- und Wartungshistorie · Seriennummer, Kaufdatum, Optik, Zubehör |
+| **Munition** | Lagerbestand · automatischer Abzug (abschaltbar bei Vereinsmunition) · Losnummer · Mindestbestand-Warnung · Buchungsverlauf |
+| **Analyse** | Anpassbares Dashboard · Leistungsverlauf · Ringverteilung · Leistung nach Waffe, Distanz, Art · Heatmap · Streukreis & mittlerer Radius in mm/MOA |
+| **Sicherheit** | Lokale Konten mit scrypt · TOTP-MFA mit Wiederherstellungscodes · SSO per OIDC · Login-Sperre · Passwort-Reset per E-Mail |
+| **Administration** | Benutzerverwaltung · Sperren aufheben · MFA zurücksetzen · SMTP-Einstellungen mit Test-Mail · Backup & Restore als ZIP |
+| **Technik** | Ein Container · SQLite · PWA mit Offline-Warteschlange · REST-API + OpenAPI-Doku · API-Tokens mit Ablaufdatum |
+
+Unterstützte Scheiben: **Luftgewehr 10 m · Luftpistole 10 m · KK-Gewehr 50 m · Pistole 25 m / 50 m**. Weitere lassen sich einfach ergänzen.
+
+## 🖥️ Hardwareanforderungen
+
+VisioX ist bewusst sparsam gebaut: ein Container, SQLite statt separatem Datenbankserver, ein einzelner Worker.
+Die Bildanalyse läuft nur beim Hochladen eines Fotos, Fotos werden schon im Browser auf max. 2400 px verkleinert.
+
+| | Minimum | Empfohlen |
+|---|---|---|
+| **CPU** | 1 Kern, 64 Bit (x86_64) | 2 Kerne |
+| **RAM für VisioX** | 384 MB | 512 MB |
+| **Speicher für Daten** | 1 GB | 5 GB oder mehr bei vielen Fotos |
+| **Software** | Docker Engine mit Docker Compose v2 | zusätzlich Reverse Proxy mit HTTPS |
+| **Client** | aktueller Browser (Desktop oder Smartphone) | Smartphone mit Kamera für Scheibenfotos |
+
+**Gemessene Werte** aus Tests (Richtwerte, keine Garantie):
+
+| Situation | Verbrauch |
+|---|---|
+| Leerlauf | ca. 90 MB RAM |
+| Analyse eines 12-MP-Fotos | kurzzeitig ca. 270 MB RAM |
+| Bilder pro Serie (Original + entzerrte Scheibe) | ca. 1 MB, also rund 1 GB je 1.000 Serien |
+| Datenbank | wenige MB, auch bei vielen Einträgen |
+
+> [!TIP]
+> Passende Plattformen sind z. B. ein Mini-PC, ein NAS mit Docker-Unterstützung oder eine kleine VM bzw. ein LXC-Container unter Proxmox.
+> Für Backups zusätzlich freien Speicher in Höhe der Datenmenge einplanen, da das ZIP vorübergehend daneben entsteht.
+> ARM64 (z. B. Raspberry Pi 4/5 mit 64-Bit-OS) sollte funktionieren, ist aber noch nicht getestet.
+
+HTTPS wird für SSO, sichere Cookies und die App-Installation auf dem Handy benötigt. Details: [Installation & Betrieb](doc/installation.md#ressourcen).
+
+## 🚀 Schnellstart
 
 ```bash
-cp .env.example .env        # BASE_URL anpassen, ggf. SSO eintragen
+git clone https://github.com/<OWNER>/visiox.git
+cd visiox
+cp .env.example .env        # mindestens BASE_URL anpassen
 docker compose up -d --build
 ```
 
-Beim ersten Aufruf erscheint die **Ersteinrichtung** für das Administrator-Konto.
-Bitte diese direkt nach dem Start durchführen, bevor die App öffentlich erreichbar ist.
+`http://<server>:8080` öffnen und das erste Administrator-Konto anlegen. Fertig.
 
-Daten (Datenbank `visiox.db` und Bilder) liegen in `./data` → für ein Backup diesen Ordner sichern.
+> [!IMPORTANT]
+> Die Ersteinrichtung direkt nach dem Start durchführen, bevor VisioX aus dem Internet erreichbar ist.
+> Für SSO, sichere Cookies und die App-Installation wird HTTPS über einen Reverse Proxy benötigt.
 
-### Update von der Vorversion
+Alternativ mit dem fertigen Image aus der GitHub Container Registry:
 
-`./data` weiterverwenden – eine vorhandene `schiesstracker.db` wird automatisch übernommen und
-um die neuen Felder erweitert. Bestehende Ergebnisse bleiben erhalten.
+```yaml
+services:
+  visiox:
+    image: ghcr.io/<OWNER>/visiox:latest
+    restart: unless-stopped
+    env_file: .env
+    ports: ["8080:8080"]
+    volumes: ["./data:/data"]
+```
 
-## Anmeldung
+## 📚 Dokumentation
 
-| Variable | Bedeutung |
+| Thema | |
 |---|---|
-| `AUTH_MODE=app` | integrierte Benutzerverwaltung (Standard), SSO optional zusätzlich |
-| `LOCAL_LOGIN=false` | nur SSO erlauben |
-| `REQUIRE_MFA=true` | alle lokalen Konten müssen MFA einrichten |
-| `AUTH_MODE=header` | Benutzer kommt per Header vom Reverse-Proxy (Forward-Auth) |
+| [Installation & Betrieb](doc/installation.md) | Docker, Reverse Proxy, Updates, Ressourcen |
+| [Konfiguration](doc/konfiguration.md) | Umgebungsvariablen, SSO (Entra ID, Authentik, Keycloak), MFA, E-Mail |
+| [Benutzerhandbuch](doc/benutzerhandbuch.md) | Trainings, Trefferkennung, Waffen, Munition, Export, Offline |
+| [API](doc/api.md) | Tokens, Endpunkte, Beispiele |
+| [Backup & Wiederherstellung](doc/backup.md) | ZIP-Backup, Restore, manuelle Sicherung |
+| [Änderungsprotokoll](CHANGELOG.md) | Neuerungen je Version |
 
-Passwörter werden mit scrypt gehasht. Nach 5 Fehlversuchen wird der Login für 10 Minuten gesperrt.
-Passwortänderung, Deaktivierung und MFA-Reset melden alle anderen Sitzungen des Benutzers ab.
+## 🧭 Roadmap
 
-### SSO (OIDC)
+- [ ] Native Mobile-App über die vorhandene API
+- [ ] Weitere Scheiben (z. B. BDS, Laufende Scheibe, Zimmerstutzen)
+- [ ] Englische Oberfläche
+- [ ] Mannschafts- und Vereinsauswertungen
+- [ ] Import von Ergebnissen elektronischer Trefferanlagen
 
-Redirect-URI beim Identity Provider: **`<BASE_URL>/auth/callback`**.
-SSO ist aktiv, sobald `OIDC_DISCOVERY_URL` und `OIDC_CLIENT_ID` gesetzt sind.
-Mit `OIDC_ALLOWED_GROUPS` / `OIDC_ALLOWED_EMAILS` lässt sich der Zugang einschränken,
-mit `OIDC_ADMIN_GROUPS` werden Admin-Rechte über Gruppen vergeben.
-MFA für SSO-Konten wird beim Identity Provider verwaltet.
+Ideen und Wünsche gerne als [Issue](../../issues/new/choose).
 
-## Reverse Proxy / HTTPS
+## 🤝 Mitmachen
 
-Für sichere Cookies, SSO und die Installation als App wird HTTPS benötigt. Beispiel Caddy:
+Beiträge sind willkommen, von Fehlerberichten über neue Scheibentypen bis zu Pull Requests.
+Bitte zuerst [CONTRIBUTING.md](CONTRIBUTING.md) und den [Verhaltenskodex](CODE_OF_CONDUCT.md) lesen.
 
-```
-visiox.example.de {
-    reverse_proxy visiox:8080
-}
-```
+## 🔒 Sicherheit
 
-Bei nginx `client_max_body_size 20m;` setzen.
+Sicherheitslücken bitte **nicht** als öffentliches Issue melden, sondern wie in [SECURITY.md](SECURITY.md) beschrieben.
 
-## Waffen & Munition
+## ⚠️ Haftungsausschluss
 
-- Das **Kaliber** (Textfeld, z. B. `4,5 mm`, `.22 lr`) verbindet Waffe und Munition. Schreibweisen wie
-  `4,5 mm`/`4.5mm` oder `.22 lr`/`.22 L.R.` werden als gleich erkannt; Vorschläge erscheinen beim Tippen.
-- Der **Geschossdurchmesser in mm** der Waffe wird für die Ringwertung genutzt.
-- Im Training wird der Verbrauch über „Schuss abbuchen“ vom Lager gebucht. Wird später eine Serie ergänzt,
-  bucht der Button nur die Differenz. Wechselt man die Munition im Training, wird die alte Buchung zurückgebucht.
+VisioX ersetzt keine amtliche oder sportrechtliche Auswertung. Die automatische Trefferkennung ist ein Hilfsmittel
+und sollte bei Bedarf kontrolliert werden. Ob ein exportiertes Schießbuch als Nachweis anerkannt wird,
+entscheiden Verein, Verband bzw. Behörde.
 
-## Tipps für gute Trefferkennung
+## 📄 Lizenz
 
-1. Eine Scheibe pro Foto, formatfüllend und möglichst senkrecht von vorne.
-2. **Farbiges Papier (z. B. grün oder rot) hinter die Scheibe legen** – dann werden Treffer im weißen
-   *und* im schwarzen Bereich zuverlässig gefunden.
-3. Passen die Ringe nicht exakt: im Editor „Mitte“ und −/+ nutzen. Loch-in-Loch-Treffer kurz prüfen.
+Veröffentlicht unter der [MIT-Lizenz](LICENSE).
 
-## E-Mail (Passwort vergessen)
-
-Unter **Admin → E-Mail & Backup** SMTP-Server, Port, Verschlüsselung, Zugangsdaten und Absender eintragen und
-mit „Test-Mail senden“ prüfen. Danach erscheint auf der Anmeldeseite „Passwort vergessen?“.
-Der Link in der Mail ist 60 Minuten gültig und nur einmal verwendbar; eine aktivierte MFA bleibt bestehen.
-Wichtig: `BASE_URL` muss die öffentliche Adresse sein, sonst zeigt der Link ins Leere.
-Das SMTP-Passwort liegt in der Datenbank (im Backup enthalten) – am besten ein eigenes App-Passwort/Postfach verwenden.
-
-## Offline-Nutzung
-
-Als App installieren (Browser-Menü → „Zum Startbildschirm hinzufügen“, HTTPS erforderlich). Zuletzt geladene Daten
-bleiben ohne Netz sichtbar. Ohne Verbindung angelegte Trainings, Fotos und Ergebnisse werden auf dem Gerät gespeichert
-(Hinweisleiste oben) und bei Verbindung automatisch hochgeladen; die Bildauswertung erfolgt dann auf dem Server.
-
-## Backup & Restore
-
-**Admin → E-Mail & Backup**: „Backup herunterladen“ erzeugt ein ZIP mit Datenbank und Bildern.
-„Backup wiederherstellen“ ersetzt **alle** Daten; ältere Backups werden automatisch auf den aktuellen Stand migriert.
-Alternativ kann weiterhin der Ordner `./data` bei gestopptem Container gesichert werden.
-
-## API
-
-Token unter **Konto → API-Tokens** erstellen und als `Authorization: Bearer <token>` senden.
-Interaktive Doku: `<BASE_URL>/api/docs`. Wichtige Endpunkte:
-
-| Pfad | Zweck |
-|---|---|
-| `GET /api/trainings?weapon_id=&ammo_id=&category=KW&distance=25&days=90&target_type=` | Ergebnisse gefiltert |
-| `POST /api/trainings` | Training anlegen (mit `weapon_id` werden Vorgaben der Waffe übernommen) |
-| `POST /api/trainings/{id}/series` | Serie mit Foto (`multipart`, Feld `image`) oder manuell |
-| `PUT /api/series/{id}/hits` | Treffer setzen (mm relativ zur Mitte, x rechts, y unten) |
-| `GET /api/analysis?…` | alle Treffer für Ghost-Target/Heatmap |
-| `GET /api/export/logbook.pdf?date_from=&date_to=&signature=footer\|row\|none` | Schießbuch als PDF (CSV: `logbook.csv`) |
-| `POST /api/weapons/{id}/care` | Reinigung/Wartung eintragen |
-| `GET/POST /api/weapons`, `GET /api/weapons/{id}` | Waffen inkl. passender Munition |
-| `GET/POST /api/ammo`, `POST /api/ammo/{id}/adjust` | Munition und Bestandsbuchungen |
-| `GET /api/dashboard?…` | alle Dashboard-Kennzahlen (gleiche Filter wie Ergebnisse) |
-
-## Projektstruktur
-
-```
-app/main.py       Trainings, Serien, Statistik, Dashboard
-app/auth.py       Login (lokal, MFA, OIDC, Header), Sitzungen
-app/users.py      Konto, MFA-Verwaltung, API-Tokens, Benutzerverwaltung
-app/inventory.py  Waffen und Munition
-app/security.py   Passwort-Hashing, TOTP, Login-Sperre
-app/admin.py      E-Mail-Einstellungen, Kontohilfe, Backup & Restore
-app/mailer.py     SMTP-Versand
-app/logbook.py    Schießbuch-Export (PDF/CSV)
-app/detect.py     Bilderkennung
-app/targets.py    Scheibenmaße & Wertung
-static/           Web-Oberfläche (Vanilla JS, PWA)
-```
+<div align="center">
+<br>
+<b>Made by Behle-Tech</b>
+</div>

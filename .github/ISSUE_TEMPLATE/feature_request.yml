@@ -1,0 +1,14 @@
+name: 💡 Idee / Funktionswunsch
+description: Vorschlag für eine neue Funktion
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: {label: Welches Problem soll gelöst werden?}
+    validations: {required: true}
+  - type: textarea
+    id: loesung
+    attributes: {label: Wie könnte die Lösung aussehen?}
+  - type: textarea
+    id: kontext
+    attributes: {label: Weitere Infos, description: "z. B. Disziplin, Scheibentyp, Screenshots"}

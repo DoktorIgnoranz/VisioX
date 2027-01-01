@@ -1,0 +1,89 @@
+# Benutzerhandbuch
+
+[← Zurück zur Übersicht](../README.md)
+
+## Inhalt
+
+- [Erste Schritte](#erste-schritte)
+- [Training erfassen](#training-erfassen)
+- [Trefferkennung](#trefferkennung)
+- [Waffen](#waffen)
+- [Munition](#munition)
+- [Analyse & Dashboard](#analyse--dashboard)
+- [Schießbuch exportieren](#schießbuch-exportieren)
+- [Offline-Nutzung](#offline-nutzung)
+
+## Erste Schritte
+
+1. **Waffen** anlegen: Kaliber, Standard-Scheibe und Distanz dienen später als Vorlage.
+2. **Munition** anlegen, mit gleichem Kaliber wie die Waffe, damit sie automatisch zugeordnet wird.
+3. Ein **Training** anlegen und pro Durchgang ein Foto hochladen.
+
+## Training erfassen
+
+Ein Training enthält Datum, Art (Training, Vereinsabend, Wettkampf), Veranstaltung/Schießstand, Waffe, Munition,
+Distanz, KW/LW, Scheibe und Wertung. Wird eine Waffe gewählt, werden die passenden Angaben vorausgefüllt.
+
+Pro Training lassen sich beliebig viele **Durchgänge** (Serien) erfassen:
+
+- **Foto aufnehmen / Bild wählen:** automatische Auswertung
+- **Ohne Foto erfassen:** Treffer auf der digitalen Scheibe setzen oder nur Summe und Schusszahl eintragen
+
+Im Serien-Editor können Treffer gesetzt, verschoben und gelöscht werden. Zusätzlich gibt es:
+
+- Umschalter **ganze Ringe / Zehntelwertung** pro Durchgang
+- **Handkorrektur** von Summe und Schusszahl
+- **Notizen & Bedingungen** (Visierung, Wind, Licht …)
+- Trefferlage, **Streukreis** und mittlerer Radius in mm und MOA
+
+## Trefferkennung
+
+1. Eine Scheibe pro Foto, formatfüllend und möglichst gerade von vorne.
+2. **Farbiges Papier (grün oder rot) hinter die Scheibe legen.** Die Farbe scheint durch die Löcher, sodass auch Treffer im schwarzen Spiegel sicher erkannt werden.
+3. Gleichmäßiges Licht ohne harte Schatten.
+4. Passen die eingeblendeten Ringe nicht, im Editor **Mitte** setzen und mit **− / +** die Größe anpassen.
+5. Überlappende Löcher werden anhand der Fläche geschätzt, bitte kurz kontrollieren.
+
+Die Wertung folgt dem Prinzip des Messzylinders: Ein Ring zählt, sobald der Lochrand die Ringlinie berührt.
+
+## Waffen
+
+- Gesamtschusszähler (inkl. Startwert für Schüsse vor VisioX)
+- **Schuss seit letzter Reinigung** mit Hinweis ab einem frei wählbaren Intervall (z. B. 500 Schuss)
+- Reinigungs- und Wartungshistorie
+- Seriennummer, Kaufdatum, Optik/Visierung, Zubehör
+- Anzeige der **passenden Munition** mit Lagerbestand
+
+## Munition
+
+- Lagerbestand mit Zu- und Abgängen sowie Buchungsverlauf
+- **Automatischer Abzug:** Die Schusszahl eines Trainings wird abgebucht und bei Änderungen angeglichen.
+  Bei Fremd- oder Vereinsmunition den Haken „Aus eigenem Lager abbuchen“ entfernen.
+- **Losnummer** und **Mindestbestand** mit Warnung
+
+Waffe und Munition werden über das Kaliber verknüpft. Schreibweisen wie `4,5 mm` / `4.5mm` oder `.22 lr` / `.22 L.R.` gelten als gleich.
+
+## Analyse & Dashboard
+
+- **Dashboard:** über „Anpassen“ Widgets hinzufügen, entfernen, sortieren und in der Breite ändern
+- **Analyse:** alle Treffer einer Auswahl (Waffe, Munition, Zeitraum …) als Ghost-Target mit Heatmap,
+  mittlerer Trefferlage („2,1 mm links, 1,4 mm tief“) und Verlauf des mittleren Radius
+
+## Schießbuch exportieren
+
+Unter **Ergebnisse → Schießbuch exportieren** Zeitraum und Filter wählen (z. B. nur Kurzwaffen der letzten 12 Monate).
+
+| Format | Inhalt |
+|---|---|
+| PDF | Tabelle mit Datum, Art, Veranstaltung, Waffe, Kaliber, KW/LW, Disziplin, Distanz, Schuss, Ringe · Zusammenfassung mit Terminen pro Monat · optional Bestätigungsfeld oder Unterschriftenspalte |
+| CSV | Gleiche Daten, Semikolon-getrennt, direkt in Excel nutzbar |
+
+<img src="images/logbook-pdf.png" alt="Schießbuch PDF" width="700">
+
+## Offline-Nutzung
+
+VisioX über das Browser-Menü „Zum Startbildschirm hinzufügen“ als App installieren (HTTPS erforderlich).
+
+- Zuletzt geladene Seiten und Daten bleiben ohne Netz sichtbar.
+- Ohne Verbindung angelegte Trainings, Fotos und Ergebnisse werden auf dem Gerät gespeichert (Hinweisleiste oben).
+- Sobald wieder eine Verbindung besteht, wird alles automatisch hochgeladen und ausgewertet.
